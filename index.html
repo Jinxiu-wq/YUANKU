@@ -1,0 +1,1628 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>源库单页数据</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+  <style>
+    :root {
+      --bg0: #07151a;
+      --bg1: #0c2229;
+      --panel: rgba(14, 40, 48, 0.88);
+      --ink: #e7f4f2;
+      --muted: #8aa8a6;
+      --line: rgba(180, 220, 214, 0.12);
+      --accent: #2bb7a9;
+      --warn: #d9a441;
+      --good: #5dce8e;
+      --bad: #e07a6a;
+      --en: #3db8a8;
+      --tw: #5a9fd4;
+      --th: #e8a54b;
+      --ko: #7eb87a;
+      --shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Sora, sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1000px 520px at 8% -10%, rgba(43, 183, 169, 0.22), transparent 58%),
+        radial-gradient(780px 420px at 92% 0%, rgba(232, 165, 75, 0.12), transparent 52%),
+        linear-gradient(165deg, var(--bg0), var(--bg1) 48%, #0a1c22);
+    }
+    .wrap { width: min(1180px, calc(100% - 2rem)); margin: 0 auto; padding: 1.6rem 0 3rem; }
+    header { display: grid; gap: 0.55rem; margin-bottom: 1.1rem; animation: rise 0.55s ease both; }
+    .brand {
+      margin: 0;
+      font-size: clamp(1.7rem, 3.2vw, 2.35rem);
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      line-height: 1.1;
+    }
+    .brand span { color: var(--accent); }
+    .sub { margin: 0; color: var(--muted); font-size: 0.95rem; max-width: 48rem; line-height: 1.55; }
+    .filters {
+      display: flex; flex-wrap: wrap; gap: 0.55rem; align-items: end;
+      padding: 0.9rem 1rem; margin-bottom: 0.9rem;
+      background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+      backdrop-filter: blur(10px); box-shadow: var(--shadow);
+      animation: rise 0.65s ease both 0.05s;
+    }
+    .field { display: grid; gap: 0.28rem; }
+    .field label { font-size: 0.72rem; color: var(--muted); }
+    input[type="date"], input[type="file"], select, button, textarea {
+      font: inherit; color: var(--ink); background: #0d2a32;
+      border: 1px solid var(--line); border-radius: 10px; padding: 0.48rem 0.7rem;
+    }
+    input[type="date"] { color-scheme: dark; }
+    input[type="file"] {
+      width: 100%; max-width: 36rem; cursor: pointer;
+      color: var(--muted);
+    }
+    button { cursor: pointer; transition: border-color 0.15s, transform 0.15s, background 0.15s; }
+    button:hover { border-color: var(--accent); }
+    button:active { transform: translateY(1px); }
+    button.primary {
+      background: linear-gradient(135deg, #249f93, #1f857b);
+      border-color: transparent; font-weight: 600;
+    }
+    button.ghost { background: transparent; }
+    button.chip { padding: 0.42rem 0.7rem; font-size: 0.82rem; background: #12343d; }
+    button.chip.active {
+      background: rgba(43, 183, 169, 0.22);
+      border-color: rgba(43, 183, 169, 0.55);
+      color: #bff3ec;
+    }
+    .preset-row { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+    .status-bar {
+      display: flex; flex-wrap: wrap; gap: 0.65rem 1rem; align-items: center;
+      margin-bottom: 0.95rem; color: var(--muted); font-size: 0.84rem;
+      animation: rise 0.7s ease both 0.08s;
+    }
+    .pill {
+      display: inline-flex; align-items: center; gap: 0.35rem;
+      padding: 0.28rem 0.6rem; border-radius: 999px;
+      border: 1px solid var(--line); background: rgba(16, 48, 57, 0.7);
+    }
+    .pill.warn { border-color: rgba(217, 164, 65, 0.45); color: #f0d39a; }
+    .pill.ok { border-color: rgba(93, 206, 142, 0.4); color: #b8efcb; }
+    .kpis {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; margin-bottom: 0.9rem;
+    }
+    .lang-checks {
+      display: flex; flex-wrap: wrap; gap: 0.35rem 0.65rem; max-width: 36rem;
+      padding: 0.35rem 0.1rem 0.1rem;
+    }
+    .lang-checks label {
+      display: inline-flex; align-items: center; gap: 0.28rem;
+      font-size: 0.78rem; color: var(--ink); cursor: pointer;
+      user-select: none;
+    }
+    .lang-checks input { accent-color: var(--accent); }
+    .kpi {
+      background: linear-gradient(180deg, rgba(22, 58, 68, 0.95), rgba(14, 40, 48, 0.95));
+      border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 1rem 1.1rem; box-shadow: var(--shadow); animation: rise 0.75s ease both;
+      display: grid; grid-template-columns: 1fr auto; gap: 0.5rem 0.75rem; align-items: end;
+    }
+    .kpi:nth-child(2) { animation-delay: 0.05s; }
+    .kpi:nth-child(3) { animation-delay: 0.1s; }
+    .kpi .label { color: var(--muted); font-size: 0.75rem; grid-column: 1 / -1; }
+    .kpi .value {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 1.7rem; font-weight: 500; letter-spacing: -0.03em; line-height: 1;
+    }
+    .kpi .hint { grid-column: 1 / -1; color: var(--muted); font-size: 0.72rem; }
+    .kpi .delta { font-family: "JetBrains Mono", monospace; font-size: 0.95rem; font-weight: 500; }
+    .kpi .delta.up { color: var(--good); }
+    .kpi .delta.down { color: var(--bad); }
+    .kpi .delta.flat { color: var(--muted); }
+    .spark {
+      width: 108px; height: 42px; align-self: center;
+    }
+    .grid {
+      display: grid; grid-template-columns: 1.45fr 1fr; gap: 0.75rem; margin-bottom: 0.75rem;
+    }
+    .panel {
+      background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 1rem 1.05rem 1.1rem; box-shadow: var(--shadow); animation: rise 0.8s ease both 0.1s;
+    }
+    .panel h2 {
+      margin: 0 0 0.85rem; font-size: 0.95rem; font-weight: 600;
+      display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+    }
+    .panel-tools { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; }
+    .trend-legend-tools {
+      display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center;
+      margin: -0.35rem 0 0.55rem; min-height: 1.8rem;
+    }
+    .trend-legend-tools .hint {
+      color: var(--muted); font-size: 0.72rem; font-weight: 500; margin-right: 0.15rem;
+    }
+    .chart-wrap { position: relative; height: 300px; }
+    .bars { display: grid; gap: 0.75rem; }
+    .bar-row { display: grid; grid-template-columns: 5.2rem 1fr auto; gap: 0.55rem; align-items: center; }
+    .bar-label { color: var(--muted); font-size: 0.84rem; }
+    .bar-track {
+      height: 28px; background: #0d2a32; border-radius: 8px; overflow: hidden; border: 1px solid var(--line);
+    }
+    .bar-fill {
+      height: 100%; width: 0; border-radius: 8px;
+      transition: width 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .bar-num { font-family: "JetBrains Mono", monospace; font-size: 0.9rem; min-width: 2.6rem; text-align: right; }
+    .empty { color: var(--muted); padding: 1.2rem; text-align: center; }
+    .toast {
+      position: fixed; right: 1rem; bottom: 1rem; max-width: min(26rem, calc(100% - 2rem));
+      background: #16352c; color: #c6f0d8; border: 1px solid rgba(93, 206, 142, 0.35);
+      padding: 0.7rem 0.9rem; border-radius: 10px; opacity: 0; pointer-events: none;
+      transition: opacity 0.2s; z-index: 20; font-size: 0.86rem;
+    }
+    .toast.show { opacity: 1; }
+    .toast.warn { background: #3a2d14; color: #f2d9a0; border-color: rgba(217, 164, 65, 0.4); }
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @media (max-width: 980px) {
+      .kpis { grid-template-columns: 1fr; }
+      .grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      .filters { align-items: stretch; }
+      .field { flex: 1 1 100%; }
+    }
+    /* === local-refresh-bridge (additive; API key never in page) === */
+    .pill.bad { border-color: rgba(224, 122, 106, 0.45); color: #f0b4aa; }
+    .local-refresh-panel { margin: 0.75rem 0 0.9rem; }
+    .local-refresh-panel > .panel h2 { font-size: 1rem; }
+    .local-refresh-lead {
+      margin: 0 0 0.75rem; color: var(--muted); font-size: 0.82rem; line-height: 1.5;
+    }
+    .local-refresh-lead strong { color: #f0d39a; font-weight: 600; }
+    .local-refresh-fields {
+      display: flex; flex-wrap: wrap; gap: 0.55rem; align-items: end; margin-bottom: 0.65rem;
+    }
+    .local-refresh-fields input[type="text"],
+    .local-refresh-fields input[type="password"] {
+      min-width: 7rem; max-width: 14rem;
+    }
+    .local-refresh-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+    #localRefreshStatus.pill { margin-top: 0.55rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1 class="brand">源库<span>单页数据</span></h1>
+      <p class="sub" id="pageSub">入源统计 · 语种筛选 · 趋势</p>
+    </header>
+
+    <section class="filters" aria-label="筛选条">
+      <div class="field">
+        <label for="dataMonth">数据月份</label>
+        <select id="dataMonth">
+          <option value="">默认</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="startDate">开始日期</label>
+        <input type="date" id="startDate" />
+      </div>
+      <div class="field">
+        <label for="endDate">结束日期</label>
+        <input type="date" id="endDate" />
+      </div>
+      <div class="field">
+        <label>快捷</label>
+        <div class="preset-row" id="presets">
+          <button type="button" class="chip" data-preset="3d">近3天</button>
+          <button type="button" class="chip" data-preset="7d">近7天</button>
+          <button type="button" class="chip" data-preset="30d">近30天</button>
+          <button type="button" class="chip" data-preset="month">当月</button>
+          <button type="button" class="chip" data-preset="lastMonth">上月</button>
+          <button type="button" class="chip" data-preset="twoMonths">近两月</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="groupType">趋势</label>
+        <select id="groupType">
+          <option value="day">按日</option>
+          <option value="month">按月</option>
+        </select>
+      </div>
+      <div class="field" style="min-width:min(100%,28rem)">
+        <label>语种</label>
+        <div class="preset-row" id="langModeRow" style="margin-bottom:0.35rem">
+          <button type="button" class="chip active" id="langModeFour" data-lang-mode="four">默认四语</button>
+          <button type="button" class="chip" id="langModeAll" data-lang-mode="all">不限语种</button>
+        </div>
+        <div class="lang-checks" id="langChecks" aria-label="语种勾选"></div>
+        <select id="langScopeFilter" hidden><option value="four" selected>four</option><option value="all">all</option></select>
+        <select id="langFilter" hidden>
+          <option value="all">不限</option>
+        </select>
+      </div>
+      <div class="preset-row" style="margin-left:auto">
+        <button type="button" class="ghost" id="resetBtn">重置</button>
+        <button type="button" class="primary" id="refreshBtn">刷新</button>
+        <button type="button" class="primary" id="localRefreshQuickBtn" title="本机 127.0.0.1 刷新桥">本机刷新</button>
+        <button type="button" class="ghost" id="localRefreshToggleBtn" title="桥设置">桥设置</button>
+      </div>
+    </section>
+
+    <div class="status-bar">
+      <span class="pill" id="sourcePill">数据源：—</span>
+      <span class="pill" id="monthPill">月份：默认</span>
+      <span class="pill" id="rangePill">区间：—</span>
+      <span class="pill" id="metaPill">生成：—</span>
+      <span class="pill warn" id="hintPill">读 ./data/bi-data.json</span>
+    </div>
+
+    <section class="local-refresh-panel" id="localRefreshPanel" hidden>
+      <div class="panel">
+        <h2>
+          本机刷新桥
+          <span class="panel-tools">
+            <button type="button" class="ghost" id="localRefreshHideBtn">收起</button>
+            <button type="button" class="ghost" id="localRefreshProbeBtn">检测</button>
+            <button type="button" class="primary" id="localRefreshRunBtn">拉数</button>
+          </span>
+        </h2>
+        <p class="local-refresh-lead">信号发到本机 127.0.0.1；Key 只在本机脚本读取。</p>
+        <div class="local-refresh-fields">
+          <div class="field">
+            <label for="localRefreshPort">端口</label>
+            <input type="text" id="localRefreshPort" inputmode="numeric" value="8766" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="localRefreshToken">桥口令（可选）</label>
+            <input type="password" id="localRefreshToken" placeholder="非 API Key" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="localRefreshMode">Mode</label>
+            <select id="localRefreshMode">
+              <option value="stat" selected>stat</option>
+              <option value="both">both</option>
+              <option value="allList">allList</option>
+            </select>
+          </div>
+        </div>
+        <span class="pill warn" id="localRefreshStatus">桥：未检测</span>
+      </div>
+    </section>
+
+    <section class="kpis" id="kpis" aria-label="核心指标"></section>
+
+    <section class="grid">
+      <div class="panel">
+        <h2>
+          入源趋势
+          <span id="trendMeta" style="color:var(--muted);font-size:0.78rem;font-weight:500"></span>
+        </h2>
+        <div class="trend-legend-tools" id="trendLegendTools" aria-label="趋势图例语种快捷">
+          <span class="hint">图例</span>
+          <button type="button" class="chip" id="trendLangToggleAll" title="全选 ↔ 非全选（与顶栏语种勾选同步）">全选/非全选</button>
+          <button type="button" class="chip" id="trendLangFour" title="仅繁中/英/韩/泰（id 2/4/5/8）">四语</button>
+        </div>
+        <div class="chart-wrap"><canvas id="trendChart"></canvas></div>
+      </div>
+      <div class="panel">
+        <h2>语种对比</h2>
+        <div class="bars" id="bars"></div>
+      </div>
+    </section>
+
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // 默认四语（色板 + 默认勾选）；勾选列表含全语种
+    const LANG_META = [
+      { id: 2, name: "繁体中文", hex: "#5a9fd4" },
+      { id: 4, name: "英语", hex: "#3db8a8" },
+      { id: 5, name: "韩语", hex: "#7eb87a" },
+      { id: 8, name: "泰语", hex: "#e8a54b" },
+    ];
+    // 勾选列表：全语种（拉数配置同源）；默认只勾四语
+    const ALL_LANG_CATALOG = [
+      { id: 2, name: "繁体中文" }, { id: 4, name: "英语" }, { id: 5, name: "韩语" }, { id: 8, name: "泰语" },
+      { id: 1, name: "简体中文" }, { id: 3, name: "日语" }, { id: 6, name: "法语" }, { id: 7, name: "德语" },
+      { id: 9, name: "阿语" }, { id: 10, name: "印语" }, { id: 11, name: "印度语" }, { id: 12, name: "越南语" },
+      { id: 13, name: "马来语" }, { id: 14, name: "菲律宾语" }, { id: 15, name: "葡萄牙语" }, { id: 16, name: "西班牙语" },
+      { id: 17, name: "波兰语" }, { id: 18, name: "匈牙利语" }, { id: 19, name: "罗马尼亚语" }, { id: 20, name: "俄语" },
+    ];
+    const LANG_COLOR_PALETTE = [
+      "#5a9fd4", "#3db8a8", "#7eb87a", "#e8a54b", "#c47a9e", "#8b7ec8",
+      "#d4a05a", "#5cb8c7", "#a8b86a", "#d47a6a", "#6a9bc8", "#b89e6a",
+      "#7a9e8a", "#c89a7a", "#6a8ab8", "#9a7ab8", "#7ab89a", "#b8a06a",
+      "#8a7a9e", "#6aadb8",
+    ];
+    const CONFIGURED_LANG_COUNT = LANG_META.length;
+    const DEFAULT_LANG_IDS = new Set(LANG_META.map((m) => m.id));
+    const DEFAULT_LANG_NAMES = new Set(LANG_META.map((m) => m.name));
+    const DEFAULT_CHECKED_LANGS = LANG_META.map((m) => m.name);
+    const CATALOG_BY_ID = new Map(ALL_LANG_CATALOG.map((l) => [l.id, l]));
+    const CATALOG_BY_NAME = new Map(ALL_LANG_CATALOG.map((l) => [l.name, l]));
+
+    function langColorForId(id) {
+      const known = LANG_META.find((m) => m.id === Number(id));
+      if (known) return known.hex;
+      const n = Number(id);
+      if (!Number.isFinite(n) || n <= 0) return LANG_COLOR_PALETTE[0];
+      return LANG_COLOR_PALETTE[(n - 1) % LANG_COLOR_PALETTE.length];
+    }
+
+    function langNameForId(id) {
+      const n = Number(id);
+      return CATALOG_BY_ID.get(n)?.name
+        || LANG_META.find((m) => m.id === n)?.name
+        || `语种${id}`;
+    }
+
+    function langIdForName(name) {
+      const hit = CATALOG_BY_NAME.get(String(name));
+      if (hit) return hit.id;
+      const def = LANG_META.find((m) => m.name === name);
+      return def ? def.id : null;
+    }
+
+    const state = {
+      raw: null,
+      filtered: null,
+      activePreset: "twoMonths",
+      chart: null,
+      loadMode: "none",
+      rows: [],
+      selectedMonth: "",
+      monthsList: [],
+      dataFileLabel: "bi-data.json",
+      usedFallback: false,
+      langScope: "four", // four | all | custom
+      selectedLangs: new Set(DEFAULT_CHECKED_LANGS),
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function pad(n) { return String(n).padStart(2, "0"); }
+    function fmtDate(d) {
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+    function startOfMonth(d = new Date()) {
+      return new Date(d.getFullYear(), d.getMonth(), 1);
+    }
+    function endOfMonth(d = new Date()) {
+      return new Date(d.getFullYear(), d.getMonth() + 1, 0);
+    }
+    function addDays(d, n) {
+      const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+      x.setDate(x.getDate() + n);
+      return x;
+    }
+    // file:// 无需另开本机 http：走「本机刷新」桥，POST /refresh 响应内嵌 bi 即可出图
+    const FILE_BLOCK_HINT = "file:// 请点「本机刷新」经桥加载（无需另开本机 http）";
+    const DATA_MISSING_HINT = "未找到 ./data/bi-data.json；请本机刷新或上传 JSON";
+    const PAGES_HINT = "已读 ./data/bi-data.json";
+    const isFileProtocol = () => location.protocol === "file:";
+    const isHttpProtocol = () => location.protocol === "http:" || location.protocol === "https:";
+
+    function looksLikeBiPayload(obj) {
+      return !!(obj && typeof obj === "object" && (obj.totals || obj.series || obj.langs || obj.langSummaries));
+    }
+
+    /** Prefer bi embedded in POST /refresh; else null (caller may GET /bi-data.json). */
+    function extractBridgeBi(data) {
+      if (!data || typeof data !== "object") return null;
+      if (looksLikeBiPayload(data.bi)) return data.bi;
+      return null;
+    }
+
+    async function tryLoadFromBridge(okMsg) {
+      const base = localRefreshBaseUrl();
+      const jr = await fetch(`${base}/bi-data.json?t=${Date.now()}`, {
+        cache: "no-store",
+        headers: localRefreshHeaders(false),
+      });
+      if (!jr.ok) throw new Error(`bridge JSON HTTP ${jr.status}`);
+      const payload = await jr.json();
+      if (!looksLikeBiPayload(payload)) throw new Error("bridge JSON shape unexpected");
+      state.dataFileLabel = "bridge/bi-data.json";
+      applyLoadedPayload(payload, "bridge", okMsg || "已从本机刷新桥载入");
+      return true;
+    }
+
+    function toast(msg, warn = false, ms = 4200) {
+      const el = $("toast");
+      el.textContent = msg;
+      el.classList.toggle("warn", !!warn);
+      el.classList.add("show");
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.remove("show"), ms);
+    }
+
+    function applyProtocolHints() {
+      const sub = $("pageSub");
+      if (sub) sub.textContent = "入源统计 · 语种筛选 · 趋势";
+    }
+
+    function showDataHint(statusText) {
+      $("hintPill").textContent = statusText;
+      $("hintPill").className = "pill warn";
+      if (!state.raw) {
+        $("sourcePill").textContent = "数据源：待载入";
+        $("sourcePill").className = "pill warn";
+        $("kpis").innerHTML = `
+          <article class="kpi" style="grid-column:1/-1">
+            <div class="label">尚未载入</div>
+            <div class="value" style="font-size:1.05rem;font-family:Sora,sans-serif;letter-spacing:0">${statusText}</div>
+          </article>`;
+      }
+    }
+
+    function shortenBridgeError(err, maxLen = 220) {
+      const s = String(err || "").replace(/\s+/g, " ").trim();
+      if (!s) return "未知错误";
+      if (s.length <= maxLen) return s;
+      return "…" + s.slice(s.length - maxLen);
+    }
+
+    function populateMonthSelect(months) {
+      const sel = $("dataMonth");
+      const keep = state.selectedMonth;
+      sel.innerHTML = `<option value="">默认</option>`;
+      const list = Array.isArray(months) ? months.filter((m) => /^\d{4}-\d{2}$/.test(String(m))) : [];
+      state.monthsList = list;
+      for (const m of list) {
+        const opt = document.createElement("option");
+        opt.value = m;
+        opt.textContent = m;
+        sel.appendChild(opt);
+      }
+      if (keep && list.includes(keep)) sel.value = keep;
+      else if (!keep && list.length) {
+        // 有 months.json 时默认选最近一个月（列表按写入顺序，取最后一项）
+        const latest = list[list.length - 1];
+        sel.value = latest;
+        state.selectedMonth = latest;
+      } else {
+        sel.value = "";
+        state.selectedMonth = "";
+      }
+    }
+
+    async function loadMonthsList() {
+      if (isFileProtocol()) {
+        populateMonthSelect([]);
+        return;
+      }
+      try {
+        const months = await fetchJson(`./data/months.json?t=${Date.now()}`);
+        populateMonthSelect(months);
+      } catch (_) {
+        populateMonthSelect([]);
+      }
+    }
+
+    function applyLoadedPayload(data, mode, okMsg) {
+      state.raw = normalizePayload(data);
+      state.loadMode = mode;
+      rebuildLangFilterOptions();
+      renderAll();
+      toast(okMsg || "已载入数据");
+    }
+    function setPresetActive(key) {
+      state.activePreset = key;
+      document.querySelectorAll("#presets .chip").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.preset === key);
+      });
+    }
+    function applyRangeToInputs(start, end, presetKey) {
+      $("startDate").value = fmtDate(start);
+      $("endDate").value = fmtDate(end);
+      setPresetActive(presetKey || "");
+    }
+    function defaultMonthRange() {
+      // 默认：上月 1 日 ～ 本月最后一天（如 11-01～12-31）
+      const now = new Date();
+      const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      applyRangeToInputs(startOfMonth(prev), endOfMonth(now), "twoMonths");
+      $("groupType").value = "day";
+    }
+    function applyPreset(key) {
+      const now = new Date();
+      if (key === "3d") applyRangeToInputs(addDays(now, -2), now, "3d");
+      else if (key === "7d") applyRangeToInputs(addDays(now, -6), now, "7d");
+      else if (key === "30d") applyRangeToInputs(addDays(now, -29), now, "30d");
+      else if (key === "month") applyRangeToInputs(startOfMonth(now), endOfMonth(now), "month");
+      else if (key === "lastMonth") {
+        const lastEnd = addDays(startOfMonth(now), -1);
+        applyRangeToInputs(startOfMonth(lastEnd), lastEnd, "lastMonth");
+      } else if (key === "twoMonths") {
+        const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+        applyRangeToInputs(startOfMonth(prev), endOfMonth(now), "twoMonths");
+      }
+      renderAll();
+    }
+
+
+    function extractProductPeriod(p) {
+      if (!p || typeof p !== "object") return "";
+      const raw = p.period ?? p.date ?? p.day ?? p.reptile_time ?? p.reptileTime
+        ?? p.createdAt ?? p.created_at ?? p.openTime ?? p.open_time ?? p.time ?? "";
+      if (Array.isArray(raw) && raw.length) return String(raw[0] || "").slice(0, 10);
+      const s = String(raw || "").trim();
+      if (!s) return "";
+      // ISO / date-like → day; YYYY-MM → keep month for inRange(month)
+      if (/^\d{4}-\d{2}(-\d{2})?/.test(s)) return s.slice(0, s.length >= 10 ? 10 : 7);
+      return s.slice(0, 10);
+    }
+
+    function collectProductRows(input) {
+      const rows = [];
+      const products = input.products || {};
+      const byLang = products.byLang || products;
+      if (byLang && typeof byLang === "object" && !Array.isArray(byLang)) {
+        for (const [name, val] of Object.entries(byLang)) {
+          if (name === "optimizeByLang" || name === "note") continue;
+          const list = Array.isArray(val) ? val : (val && val.products) || [];
+          const langId = Array.isArray(val) ? null : (val && (val.langId ?? val.lang_id));
+          for (const p of list) {
+            rows.push({
+              lang: name,
+              langId: langId != null ? Number(langId) : (LANG_META.find((m) => m.name === name)?.id ?? null),
+              sourceId: String(p.sourceId ?? p.source_id ?? p.id ?? ""),
+              productId: String(p.productId ?? p.product_id ?? p.item_sku ?? ""),
+              period: extractProductPeriod(p),
+            });
+          }
+        }
+      }
+      if (!rows.length && input.langs && typeof input.langs === "object" && !Array.isArray(input.langs)) {
+        for (const [name, block] of Object.entries(input.langs)) {
+          for (const p of block.products || []) {
+            rows.push({
+              lang: name,
+              langId: Number(block.langId ?? block.lang_id),
+              sourceId: String(p.sourceId ?? ""),
+              productId: String(p.productId ?? ""),
+              period: extractProductPeriod(p),
+            });
+          }
+        }
+      }
+      return { rows };
+    }
+
+    function normalizeSeriesRow(row, groupType) {
+      const byLang = {};
+      const raw = row.byLang || row.by_lang || row.langs || {};
+      if (Array.isArray(raw)) {
+        for (const item of raw) {
+          byLang[String(item.langId ?? item.lang_id ?? item.id)] = Number(item.count ?? item.total ?? 0) || 0;
+        }
+      } else {
+        for (const [k, v] of Object.entries(raw)) {
+          byLang[String(k)] = (v && typeof v === "object")
+            ? (Number(v.count ?? v.total ?? 0) || 0)
+            : (Number(v) || 0);
+        }
+      }
+      const sum = Number(row.sum ?? row.total) || Object.values(byLang).reduce((a, b) => a + b, 0);
+      return {
+        period: String(row.period || row.date || row.month || row.day || ""),
+        group_type: groupType,
+        byLang,
+        sum,
+        placeholder: !!row.placeholder,
+      };
+    }
+
+    function normalizePayload(input) {
+      if (!input || typeof input !== "object") throw new Error("JSON 不是对象");
+      const collected = collectProductRows(input);
+      const rows = collected.rows || [];
+      const langs = [];
+      const byLangTotals = {};
+      const langSource = Array.isArray(input.langSummaries) && input.langSummaries.length
+        ? input.langSummaries
+        : input.langs;
+
+      if (Array.isArray(langSource)) {
+        for (const item of langSource) {
+          const id = Number(item.langId ?? item.lang_id ?? item.id);
+          const name = item.name || LANG_META.find((l) => l.id === id)?.name || `语种${id}`;
+          const count = Number(item.count ?? item.total ?? 0) || 0;
+          langs.push({ langId: id, name, count });
+          byLangTotals[String(id)] = count;
+        }
+      } else if (langSource && typeof langSource === "object") {
+        for (const [name, block] of Object.entries(langSource)) {
+          const id = Number(block.langId ?? block.lang_id);
+          const count = Number(block.count ?? 0) || 0;
+          langs.push({ langId: id, name, count });
+          byLangTotals[String(id)] = count;
+        }
+      }
+      for (const meta of LANG_META) {
+        if (!langs.some((l) => l.langId === meta.id)) {
+          langs.push({ langId: meta.id, name: meta.name, count: byLangTotals[String(meta.id)] || 0 });
+        }
+      }
+      langs.sort((a, b) => {
+        const ai = LANG_META.findIndex((x) => x.id === a.langId);
+        const bi = LANG_META.findIndex((x) => x.id === b.langId);
+        if (ai >= 0 || bi >= 0) {
+          if (ai < 0) return 1;
+          if (bi < 0) return -1;
+          return ai - bi;
+        }
+        return (Number(a.langId) || 0) - (Number(b.langId) || 0);
+      });
+
+      let seriesDay = [];
+      let seriesMonth = [];
+      if (input.series) {
+        if (Array.isArray(input.series)) {
+          for (const row of input.series) {
+            const gt = row.group_type || row.groupType || "day";
+            const norm = normalizeSeriesRow(row, gt);
+            if (gt === "month") seriesMonth.push(norm);
+            else seriesDay.push(norm);
+          }
+        } else {
+          seriesDay = (input.series.day || []).map((r) => normalizeSeriesRow(r, "day"));
+          seriesMonth = (input.series.month || []).map((r) => normalizeSeriesRow(r, "month"));
+        }
+      }
+      if (!seriesDay.length && !seriesMonth.length) {
+        const month = input.month || String((input.query && input.query.reptile_time && input.query.reptile_time[0]) || "").slice(0, 7) || "unknown";
+        const by = {};
+        for (const l of langs) by[String(l.langId)] = l.count;
+        seriesMonth = [{ period: month, group_type: "month", byLang: by, sum: Object.values(by).reduce((a, b) => a + b, 0), placeholder: true }];
+      }
+
+      const uniqueFromRows = new Set(rows.map((r) => r.productId).filter(Boolean)).size;
+      const totals = input.totals || {};
+      // 产品总数：优先 totals 跨语种去重；无 totals 再按明细 ID 去重
+      const productUnique =
+        Number(totals.productUniqueCount ?? totals.rawCrossDedupUnique) ||
+        uniqueFromRows ||
+        null;
+      const langCountSum =
+        Number(totals.langCountSum) ||
+        langs.reduce((a, l) => a + (Number(l.count) || 0), 0);
+
+      return {
+        generatedAt: input.generatedAt || input.generated_at || "—",
+        timezone: input.timezone || "Asia/Shanghai",
+        source: input.source || "local-json",
+        query: input.query || {},
+        month: input.month || "",
+        langs,
+        totals: {
+          productUniqueCount: productUnique,
+          langCountConfigured: Number(totals.langCountConfigured) || CONFIGURED_LANG_COUNT,
+          langCountSum,
+          sum: Number(totals.sum ?? totals.rawNoCrossDedupSum) || langs.reduce((a, l) => a + l.count, 0),
+          byLang: totals.byLang || byLangTotals,
+          note: totals.note || "",
+        },
+        series: { day: seriesDay, month: seriesMonth },
+        rows,
+        products: input.products || {},
+        notes: input.notes || [],
+        _compat: !!(input.series && input.series.compatFromAllList),
+      };
+    }
+
+    function currentRange() {
+      return { start: $("startDate").value, end: $("endDate").value };
+    }
+    function inRange(period, start, end, groupType) {
+      if (!period) return false;
+      if (groupType === "month") {
+        const ym = period.slice(0, 7);
+        return ym >= start.slice(0, 7) && ym <= end.slice(0, 7);
+      }
+      const day = period.slice(0, 10);
+      return day >= start && day <= end;
+    }
+
+    function computeDod(daySeries) {
+      if (!daySeries || daySeries.length < 2) {
+        return { pct: null, last: null, prev: null, spark: (daySeries || []).map((s) => s.sum) };
+      }
+      const sorted = [...daySeries].sort((a, b) => a.period.localeCompare(b.period));
+      const last = sorted[sorted.length - 1];
+      const prev = sorted[sorted.length - 2];
+      const pct = prev.sum === 0 ? null : ((last.sum - prev.sum) / prev.sum) * 100;
+      return { pct, last: last.sum, prev: prev.sum, spark: sorted.map((s) => s.sum), lastPeriod: last.period, prevPeriod: prev.period };
+    }
+
+    function sparkSvg(values, color = "#2bb7a9") {
+      if (!values || values.length < 2) {
+        return `<svg class="spark" viewBox="0 0 108 42" aria-hidden="true"></svg>`;
+      }
+      const max = Math.max(...values, 1);
+      const min = Math.min(...values, 0);
+      const span = Math.max(max - min, 1);
+      const pts = values.map((v, i) => {
+        const x = (i / (values.length - 1)) * 108;
+        const y = 36 - ((v - min) / span) * 28;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(" ");
+      return `<svg class="spark" viewBox="0 0 108 42" aria-hidden="true">
+        <polyline fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="${pts}" />
+      </svg>`;
+    }
+
+    /** Lang ids present in loaded JSON (totals.byLang / langs[] / series.byLang). */
+    function listLangIdsInData(raw) {
+      const ids = new Set();
+      const add = (v) => {
+        const n = Number(v);
+        if (Number.isFinite(n) && n > 0) ids.add(String(n));
+      };
+      for (const l of raw?.langs || []) add(l.langId ?? l.lang_id ?? l.id);
+      const totalsBy = raw?.totals?.byLang || {};
+      for (const k of Object.keys(totalsBy)) add(k);
+      for (const row of [...(raw?.series?.day || []), ...(raw?.series?.month || [])]) {
+        for (const k of Object.keys(row.byLang || {})) add(k);
+      }
+      for (const [name, block] of Object.entries(raw?.products?.byLang || {})) {
+        if (name === "note" || name === "optimizeByLang") continue;
+        if (block && typeof block === "object" && !Array.isArray(block)) {
+          add(block.langId ?? block.lang_id);
+        }
+        const fromName = langIdForName(name);
+        if (fromName != null) add(fromName);
+      }
+      return ids;
+    }
+
+    /** Selected checkbox names → {id,name,hex}; scope=all prefers langs present in JSON. */
+    function resolveActiveLangMetas(raw) {
+      const presentIds = listLangIdsInData(raw);
+      const scope = getLangScope();
+      const selected = state.selectedLangs;
+      const out = [];
+      const seen = new Set();
+
+      const pushId = (id, nameHint) => {
+        const n = Number(id);
+        if (!Number.isFinite(n) || n <= 0 || seen.has(n)) return;
+        seen.add(n);
+        out.push({
+          id: n,
+          name: nameHint || langNameForId(n),
+          hex: langColorForId(n),
+        });
+      };
+
+      if (scope === "all") {
+        // Display every lang present in loaded JSON (byLang), not hard-coded four.
+        if (presentIds.size) {
+          const ordered = [...presentIds].map(Number).sort((a, b) => {
+            const ai = LANG_META.findIndex((x) => x.id === a);
+            const bi = LANG_META.findIndex((x) => x.id === b);
+            if (ai >= 0 || bi >= 0) {
+              if (ai < 0) return 1;
+              if (bi < 0) return -1;
+              return ai - bi;
+            }
+            return a - b;
+          });
+          for (const id of ordered) pushId(id);
+        } else {
+          // No byLang keys yet — fall back to catalog selection / defaults
+          for (const name of selected) {
+            const id = langIdForName(name);
+            if (id != null) pushId(id, name);
+          }
+        }
+        return out;
+      }
+
+      // four / custom: honor checkboxes (map name→id via catalog)
+      for (const name of listAvailableLangNames()) {
+        if (!selected.has(name)) continue;
+        const id = langIdForName(name);
+        if (id != null) pushId(id, name);
+      }
+      // Names only in data rows (not in catalog)
+      for (const name of selected) {
+        if (seen.size && [...seen].some((id) => langNameForId(id) === name)) continue;
+        const id = langIdForName(name);
+        if (id != null) pushId(id, name);
+      }
+      if (!out.length && scope === "four") {
+        for (const m of LANG_META) pushId(m.id, m.name);
+      }
+      return out;
+    }
+
+    function langSumHint(filtered) {
+      const scope = getLangScope();
+      const n = (filtered.langs || []).length;
+      if (scope === "four") return "四语不去重合计";
+      if (scope === "all") {
+        if (n >= ALL_LANG_CATALOG.length) return "全语种不去重合计";
+        if (n > CONFIGURED_LANG_COUNT) return `${n}语不去重合计`;
+        return `已载入 ${n} 语不去重合计`;
+      }
+      if (!state.selectedLangs.size) return "未勾选语种";
+      return `已选 ${state.selectedLangs.size} 语不去重合计`;
+    }
+
+    function filterData(raw) {
+      const { start, end } = currentRange();
+      let groupType = $("groupType").value;
+      let series = (raw.series[groupType] || []).filter((r) => inRange(r.period, start, end, groupType));
+      let usedFallbackMonth = false;
+      if (groupType === "day" && !(raw.series.day || []).length) {
+        series = (raw.series.month || []).filter((r) => inRange(r.period, start, end, "month"));
+        usedFallbackMonth = true;
+        groupType = "month";
+      }
+
+      const active = resolveActiveLangMetas(raw);
+      const byLang = {};
+      for (const meta of active) byLang[String(meta.id)] = 0;
+      for (const row of series) {
+        for (const meta of active) {
+          byLang[String(meta.id)] += Number(row.byLang?.[String(meta.id)] || 0);
+        }
+      }
+      let langs = active.map((m) => ({
+        langId: m.id,
+        name: m.name,
+        count: byLang[String(m.id)] || 0,
+        hex: m.hex,
+      }));
+      let sum = langs.reduce((a, l) => a + l.count, 0);
+      // 区间无序列时回退整份 JSON 的已选/已载入语种不去重合计
+      if (!series.length || sum === 0) {
+        const fallbackBy = raw.totals.byLang || {};
+        langs = active.map((m) => ({
+          langId: m.id,
+          name: m.name,
+          count: Number(
+            fallbackBy[String(m.id)]
+            ?? raw.langs.find((l) => Number(l.langId) === m.id)?.count
+            ?? 0
+          ) || 0,
+          hex: m.hex,
+        }));
+        sum = langs.reduce((a, l) => a + l.count, 0);
+        // Only use totals.langCountSum when it matches the active set (legacy four-only files)
+        if (!sum && getLangScope() === "four") {
+          sum = Number(raw.totals.langCountSum) || 0;
+        }
+      }
+      const langsWithData = langs.filter((l) => l.count > 0).length;
+
+      const daySeries = (raw.series.day || []).filter((r) => inRange(r.period, start, end, "day"));
+      const dod = computeDod(daySeries.length ? daySeries : (groupType === "day" ? series : []));
+
+      // 产品总数：优先 totals 跨语种去重（stat API total ≈1139）；无 totals 再算明细 ID
+      const fromTotals = Number(raw.totals.productUniqueCount);
+      const productUnique = fromTotals > 0
+        ? fromTotals
+        : (raw.rows.length
+          ? new Set(raw.rows.map((r) => r.productId).filter(Boolean)).size
+          : null);
+
+      return {
+        start, end, groupType, langs, sum, series, daySeries,
+        langsWithData,
+        langCountConfigured: raw.totals.langCountConfigured || CONFIGURED_LANG_COUNT,
+        productUnique,
+        dod,
+        langHint: langSumHint({ langs }),
+        placeholder: usedFallbackMonth || series.some((s) => s.placeholder) || (!(raw.series.day || []).length),
+      };
+    }
+
+    function renderKpis(filtered) {
+      const dod = filtered.dod;
+      let deltaHtml = `<span class="delta flat">—</span>`;
+      let dodHint = "需按日 series（至少 2 天）";
+      if (dod.pct != null) {
+        const cls = dod.pct > 0 ? "up" : dod.pct < 0 ? "down" : "flat";
+        const sign = dod.pct > 0 ? "+" : "";
+        deltaHtml = `<span class="delta ${cls}">${sign}${dod.pct.toFixed(1)}%</span>`;
+        dodHint = `${dod.prevPeriod} ${dod.prev} → ${dod.lastPeriod} ${dod.last}`;
+      }
+      const productVal = filtered.productUnique == null ? "—" : Number(filtered.productUnique).toLocaleString("zh-CN");
+      // 语种总数：当前勾选/已载入语种 count 不去重之和（≠有数据语种个数）
+      const langTotal = filtered.sum;
+      const hint = filtered.langHint || langSumHint(filtered);
+
+      $("kpis").innerHTML = `
+        <article class="kpi">
+          <div class="label">产品总数</div>
+          <div class="value">${productVal}</div>
+          ${sparkSvg(filtered.dod.spark, "#2bb7a9")}
+          <div class="hint">跨语种去重</div>
+        </article>
+        <article class="kpi">
+          <div class="label">语种总数</div>
+          <div class="value">${Number(langTotal).toLocaleString("zh-CN")}</div>
+          <div class="hint">${hint}</div>
+        </article>
+        <article class="kpi">
+          <div class="label">日环比</div>
+          <div class="value">${dod.last != null ? Number(dod.last).toLocaleString("zh-CN") : "—"}</div>
+          ${deltaHtml}
+          <div class="hint">${dodHint}</div>
+        </article>
+      `;
+    }
+
+    function renderBars(filtered) {
+      if (!filtered.langs.length) {
+        const msg = !state.selectedLangs.size
+          ? "未勾选语种（可用趋势图「全选/非全选」或顶栏勾选）"
+          : "当前勾选语种在已载入 JSON 中无 byLang 数据";
+        $("bars").innerHTML = `<div class="empty">${msg}</div>`;
+        return;
+      }
+      const max = Math.max(1, ...filtered.langs.map((l) => l.count));
+      $("bars").innerHTML = filtered.langs.map((l) => {
+        const hex = l.hex || langColorForId(l.langId);
+        const pct = Math.round((l.count / max) * 100);
+        return `
+          <div class="bar-row">
+            <div class="bar-label">${l.name}</div>
+            <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${hex}"></div></div>
+            <div class="bar-num">${l.count}</div>
+          </div>`;
+      }).join("");
+      requestAnimationFrame(() => {
+        $("bars").querySelectorAll(".bar-fill").forEach((el) => {
+          const w = el.style.width;
+          el.style.width = "0";
+          requestAnimationFrame(() => { el.style.width = w; });
+        });
+      });
+    }
+
+    function renderChart(filtered) {
+      const canvas = $("trendChart");
+      if (!window.Chart) {
+        $("trendMeta").textContent = "Chart.js 加载中…";
+        return;
+      }
+      const labels = filtered.series.map((s) => s.period);
+      const chartLangs = filtered.langs.length
+        ? filtered.langs
+        : resolveActiveLangMetas(state.raw);
+      const datasets = chartLangs.map((m) => {
+        const hex = m.hex || langColorForId(m.langId ?? m.id);
+        const id = m.langId ?? m.id;
+        return {
+          label: m.name,
+          data: filtered.series.map((s) => Number(s.byLang[String(id)] || 0)),
+          borderColor: hex,
+          backgroundColor: hex + "33",
+          tension: 0.28,
+          borderWidth: 2.2,
+          pointRadius: filtered.series.length > 40 ? 0 : 3,
+          fill: false,
+        };
+      });
+      $("trendMeta").textContent = filtered.series.length
+        ? `${filtered.groupType === "day" ? "按日" : "按月"} · ${filtered.series.length} 点`
+        : "当前区间无序列";
+
+      if (state.chart) {
+        state.chart.data.labels = labels;
+        state.chart.data.datasets = datasets;
+        state.chart.update();
+        return;
+      }
+      state.chart = new Chart(canvas, {
+        type: "line",
+        data: { labels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: {
+            legend: { labels: { color: "#8aa8a6", boxWidth: 12, usePointStyle: true } },
+            tooltip: {
+              backgroundColor: "#0d2a32",
+              titleColor: "#e7f4f2",
+              bodyColor: "#cfe6e2",
+              borderColor: "rgba(180,220,214,0.2)",
+              borderWidth: 1,
+            },
+          },
+          scales: {
+            x: {
+              ticks: { color: "#8aa8a6", maxRotation: 0, autoSkip: true, maxTicksLimit: 10 },
+              grid: { color: "rgba(180,220,214,0.06)" },
+            },
+            y: {
+              beginAtZero: true,
+              ticks: { color: "#8aa8a6", precision: 0 },
+              grid: { color: "rgba(180,220,214,0.08)" },
+            },
+          },
+          animation: { duration: 650, easing: "easeOutQuart" },
+        },
+      });
+    }
+
+    function isDefaultLang(name) {
+      return !!name && DEFAULT_LANG_NAMES.has(String(name));
+    }
+
+    function getLangScope() {
+      return state.langScope || "four";
+    }
+
+    function isAllLangsSelected() {
+      const allNames = listAvailableLangNames();
+      return allNames.length > 0
+        && allNames.every((n) => state.selectedLangs.has(n))
+        && state.selectedLangs.size >= allNames.length;
+    }
+
+    function isNoneLangSelected() {
+      return state.selectedLangs.size === 0;
+    }
+
+    function refreshTrendLegendTools() {
+      const toggle = $("trendLangToggleAll");
+      const four = $("trendLangFour");
+      if (toggle) {
+        const allOn = isAllLangsSelected();
+        const none = isNoneLangSelected();
+        toggle.classList.toggle("active", allOn);
+        // Label reflects next action when obvious; keep combined label as default
+        toggle.textContent = allOn ? "非全选" : (none ? "全选" : "全选/非全选");
+        toggle.setAttribute("aria-pressed", allOn ? "true" : "false");
+        toggle.title = allOn
+          ? "当前已全选 → 点击清空全部语种"
+          : (none ? "当前无勾选 → 点击全选" : "全选 ↔ 非全选（与顶栏语种勾选同步）");
+      }
+      if (four) {
+        four.classList.toggle("active", state.langScope === "four");
+        four.setAttribute("aria-pressed", state.langScope === "four" ? "true" : "false");
+      }
+    }
+
+    function refreshLangModeChips() {
+      document.querySelectorAll("#langModeRow .chip").forEach((btn) => {
+        const m = btn.dataset.langMode;
+        btn.classList.toggle("active", (state.langScope === "all" && m === "all") || (state.langScope === "four" && m === "four"));
+      });
+      if ($("langScopeFilter")) $("langScopeFilter").value = state.langScope === "all" ? "all" : "four";
+      refreshTrendLegendTools();
+    }
+
+    /** Trend legend: cycle all-on ↔ all-off; syncs top language filter. */
+    function toggleTrendLangSelectAll() {
+      if (isAllLangsSelected()) {
+        state.langScope = "custom";
+        state.selectedLangs = new Set();
+        refreshLangModeChips();
+        rebuildLangChecks();
+        syncHiddenLangFilter();
+      } else {
+        setLangMode("all");
+      }
+      if (state.raw) renderAll();
+    }
+
+    function applyTrendLangFour() {
+      setLangMode("four");
+      if (state.raw) renderAll();
+    }
+
+    function detectLangModeFromSelection() {
+      const allNames = listAvailableLangNames();
+      const selected = [...state.selectedLangs];
+      const isFour =
+        selected.length === DEFAULT_CHECKED_LANGS.length
+        && DEFAULT_CHECKED_LANGS.every((n) => state.selectedLangs.has(n))
+        && selected.every((n) => DEFAULT_LANG_NAMES.has(n));
+      const isAll = allNames.length > 0 && allNames.every((n) => state.selectedLangs.has(n))
+        && selected.length >= allNames.length;
+      if (isFour) state.langScope = "four";
+      else if (isAll) state.langScope = "all";
+      else state.langScope = "custom";
+      refreshLangModeChips();
+    }
+
+    function setLangMode(mode) {
+      if (mode === "all") {
+        state.langScope = "all";
+        state.selectedLangs = new Set(listAvailableLangNames());
+      } else {
+        state.langScope = "four";
+        state.selectedLangs = new Set(DEFAULT_CHECKED_LANGS);
+      }
+      refreshLangModeChips();
+      rebuildLangChecks();
+      syncHiddenLangFilter();
+    }
+
+    function syncHiddenLangFilter() {
+      /* langFilter hidden select unused */
+    }
+
+    function syncLangChecksUI() {
+      const box = $("langChecks");
+      if (!box) return;
+      box.querySelectorAll('input[type="checkbox"][data-lang]').forEach((inp) => {
+        inp.checked = state.selectedLangs.has(inp.dataset.lang);
+      });
+    }
+
+    function listAvailableLangNames() {
+      const set = new Set(ALL_LANG_CATALOG.map((l) => l.name));
+      for (const n of listLangNamesInData()) set.add(n);
+      // 四语优先，其余按中文排序
+      const rest = [...set].filter((n) => !DEFAULT_LANG_NAMES.has(n)).sort((a, b) => a.localeCompare(b, "zh-CN"));
+      return [...DEFAULT_CHECKED_LANGS.filter((n) => set.has(n)), ...rest];
+    }
+
+
+    function listLangNamesInData() {
+      const set = new Set();
+      for (const r of state.raw?.rows || []) {
+        if (r.lang) set.add(String(r.lang));
+      }
+      const by = state.raw?.products?.byLang || {};
+      if (by && typeof by === "object") {
+        for (const k of Object.keys(by)) {
+          if (k && k !== "note" && k !== "optimizeByLang") set.add(k);
+        }
+      }
+      for (const l of state.raw?.langs || []) {
+        if (l?.name) set.add(String(l.name));
+        else if (l?.langId != null) set.add(langNameForId(l.langId));
+      }
+      for (const id of listLangIdsInData(state.raw)) {
+        set.add(langNameForId(id));
+      }
+      return [...set];
+    }
+
+    /** Lang ids to request from bridge when pulling (dashboard-driven; overrides narrow config). */
+    function selectedLangIdsForFetch() {
+      const scope = getLangScope();
+      if (scope === "all") {
+        return ALL_LANG_CATALOG.map((l) => l.id);
+      }
+      if (scope === "four") {
+        return LANG_META.map((m) => m.id);
+      }
+      const ids = [];
+      for (const name of state.selectedLangs) {
+        const id = langIdForName(name);
+        if (id != null) ids.push(id);
+      }
+      return ids.length ? ids : LANG_META.map((m) => m.id);
+    }
+
+    function rebuildLangChecks() {
+      const box = $("langChecks");
+      if (!box) return;
+      const names = listAvailableLangNames();
+      box.innerHTML = names.map((n) => {
+        const id = `langChk_${n}`;
+        const checked = state.selectedLangs.has(n) ? " checked" : "";
+        const mark = DEFAULT_LANG_NAMES.has(n) ? "" : "";
+        return `<label for="${id}"><input type="checkbox" id="${id}" data-lang="${n}"${checked} />${n}${mark}</label>`;
+      }).join("");
+      // hidden select kept for compatibility
+      const sel = $("langFilter");
+      if (sel) {
+        const prev = sel.value;
+        sel.innerHTML = `<option value="all">不限</option>` + names.map((n) => `<option value="${n}">${n}</option>`).join("");
+        if (prev === "all" || names.includes(prev)) sel.value = prev;
+        else sel.value = "all";
+      }
+      syncHiddenLangFilter();
+    }
+
+    function rebuildLangFilterOptions() {
+      // 兼容旧调用：重建全量勾选列表
+      rebuildLangChecks();
+      detectLangModeFromSelection();
+    }
+
+    function renderStatus(raw, filtered) {
+      const src = raw.source || state.loadMode;
+      $("sourcePill").textContent = `数据源：${src}`;
+      $("sourcePill").className = "pill " + (src === "sample" ? "warn" : "ok");
+      const monthLabel = state.selectedMonth
+        ? (state.usedFallback
+          ? `${state.selectedMonth}（缺月文件 → ${state.dataFileLabel}）`
+          : state.selectedMonth)
+        : "默认";
+      $("monthPill").textContent = `月份：${monthLabel}`;
+      $("monthPill").className = "pill " + (state.usedFallback ? "warn" : "ok");
+      $("rangePill").textContent = `区间：${filtered.start} ~ ${filtered.end}`;
+      $("metaPill").textContent = `生成：${raw.generatedAt}（${raw.timezone || "Asia/Shanghai"}）`;
+      let hint = `./data/${state.dataFileLabel}`;
+      if (state.loadMode === "blocked") hint = FILE_BLOCK_HINT;
+      else if (state.loadMode === "missing") hint = DATA_MISSING_HINT;
+      else if (state.loadMode === "bridge") hint = "本机刷新桥";
+      else if (filtered.placeholder || raw._compat) hint = "趋势占位";
+      else if (state.loadMode === "sample") hint = "样例";
+      $("hintPill").textContent = hint;
+      const okModes = new Set(["file", "bridge"]);
+      $("hintPill").className = "pill " + (okModes.has(state.loadMode) && !filtered.placeholder ? "ok" : "warn");
+    }
+
+    function renderAll() {
+      if (!state.raw) return;
+      state.filtered = filterData(state.raw);
+      renderStatus(state.raw, state.filtered);
+      renderKpis(state.filtered);
+      renderBars(state.filtered);
+      renderChart(state.filtered);
+    }
+
+    async function fetchJson(url) {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    }
+
+    async function loadPrimaryBiData(bust) {
+      state.usedFallback = false;
+      const month = state.selectedMonth;
+      if (month) {
+        const monthFile = `bi-data-${month}.json`;
+        try {
+          const data = await fetchJson(`./data/${monthFile}?${bust}`);
+          state.dataFileLabel = monthFile;
+          return data;
+        } catch (_) {
+          const data = await fetchJson(`./data/bi-data.json?${bust}`);
+          state.dataFileLabel = "bi-data.json";
+          state.usedFallback = true;
+          return data;
+        }
+      }
+      const data = await fetchJson(`./data/bi-data.json?${bust}`);
+      state.dataFileLabel = "bi-data.json";
+      return data;
+    }
+
+    async function refreshData({ preferSample = false } = {}) {
+      const bust = `t=${Date.now()}`;
+      // file://：不读 ./data；优先从桥 GET，否则引导「本机刷新」（无需另开本机 http）
+      if (isFileProtocol() && !preferSample) {
+        try {
+          await tryLoadFromBridge("已从本机刷新桥重载");
+          return;
+        } catch (_) { /* bridge offline or empty */ }
+        if (state.raw && state.loadMode === "bridge") {
+          toast("file:// 下请用「本机刷新」更新；当前仍显示桥内已载入数据", false, 4800);
+          renderAll();
+          return;
+        }
+        state.loadMode = "blocked";
+        showDataHint(FILE_BLOCK_HINT);
+        toast(FILE_BLOCK_HINT, true, 5600);
+        setLocalRefreshPanelOpen(true);
+        return;
+      }
+      try {
+        if (!preferSample) {
+          try {
+            const data = await loadPrimaryBiData(bust);
+            const msg = state.usedFallback
+              ? `未找到 bi-data-${state.selectedMonth}.json，已回退 bi-data.json`
+              : `已刷新：data/${state.dataFileLabel}`;
+            applyLoadedPayload(data, "file", msg);
+            return;
+          } catch (_) { /* fallthrough */ }
+        }
+        try {
+          const sample = await fetchJson(`./data/sample-bi-data.json?${bust}`);
+          state.dataFileLabel = "sample-bi-data.json";
+          state.usedFallback = false;
+          applyLoadedPayload(
+            sample,
+            preferSample ? "sample" : "missing",
+            preferSample ? "已载入样例数据" : "未找到 data/bi-data.json，已用样例。请本机刷新或上传 JSON"
+          );
+          if (!preferSample) {
+            showDataHint(DATA_MISSING_HINT);
+          }
+        } catch (err) {
+          state.loadMode = "missing";
+          const msg = `刷新失败：${err.message}。请本机刷新或上传 data/bi-data.json`;
+          showDataHint(msg);
+          toast(msg, true, 5600);
+        }
+      } catch (err) {
+        state.loadMode = "missing";
+        const msg = `刷新失败：${err.message}。请本机刷新或上传 JSON`;
+        showDataHint(msg);
+        toast(msg, true, 5600);
+      }
+    }
+
+    /* === local-refresh-bridge helpers (additive) === */
+    const LOCAL_REFRESH_LS_PORT = "yuanku.localRefresh.port";
+    const LOCAL_REFRESH_LS_TOKEN = "yuanku.localRefresh.token";
+    const LOCAL_REFRESH_LS_MODE = "yuanku.localRefresh.mode";
+
+    function localRefreshBaseUrl() {
+      const port = String(($("localRefreshPort") && $("localRefreshPort").value) || "8766").trim() || "8766";
+      return `http://127.0.0.1:${port}`;
+    }
+
+    function localRefreshHeaders(jsonBody) {
+      const headers = {};
+      if (jsonBody) headers["Content-Type"] = "application/json";
+      const token = (($("localRefreshToken") && $("localRefreshToken").value) || "").trim();
+      if (token) headers["X-Refresh-Token"] = token;
+      return headers;
+    }
+
+    function setLocalRefreshStatus(text, kind) {
+      const el = $("localRefreshStatus");
+      if (!el) return;
+      el.textContent = text;
+      el.className = "pill " + (kind || "warn");
+    }
+
+    function setLocalRefreshPanelOpen(open) {
+      const panel = $("localRefreshPanel");
+      if (!panel) return;
+      panel.hidden = !open;
+      const btn = $("localRefreshToggleBtn");
+      if (btn) btn.textContent = open ? "收起桥设置" : "桥设置";
+    }
+
+    function loadLocalRefreshPrefs() {
+      try {
+        const p = localStorage.getItem(LOCAL_REFRESH_LS_PORT);
+        if (p && $("localRefreshPort")) $("localRefreshPort").value = p;
+        const t = localStorage.getItem(LOCAL_REFRESH_LS_TOKEN);
+        if (t && $("localRefreshToken")) $("localRefreshToken").value = t;
+        const m = localStorage.getItem(LOCAL_REFRESH_LS_MODE);
+        if (m && $("localRefreshMode") && ["stat", "both", "allList"].includes(m)) {
+          $("localRefreshMode").value = m;
+        }
+      } catch (_) { /* ignore */ }
+    }
+
+    function saveLocalRefreshPrefs() {
+      try {
+        localStorage.setItem(LOCAL_REFRESH_LS_PORT, String(($("localRefreshPort") && $("localRefreshPort").value) || "8766"));
+        localStorage.setItem(LOCAL_REFRESH_LS_TOKEN, String(($("localRefreshToken") && $("localRefreshToken").value) || ""));
+        localStorage.setItem(LOCAL_REFRESH_LS_MODE, String(($("localRefreshMode") && $("localRefreshMode").value) || "stat"));
+      } catch (_) { /* ignore */ }
+    }
+
+    async function probeLocalRefreshBridge() {
+      const base = localRefreshBaseUrl();
+      setLocalRefreshStatus(`桥：检测 ${base} …`, "warn");
+      try {
+        const res = await fetch(`${base}/health`, {
+          method: "GET",
+          cache: "no-store",
+          headers: localRefreshHeaders(false),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          setLocalRefreshStatus(`桥：不可用 HTTP ${res.status}`, "bad");
+          toast("本机刷新桥未就绪。请先双击 local-source-fetch\\start-refresh-agent.bat", true);
+          return false;
+        }
+        const tokenHint = data.tokenRequired ? "需桥口令" : "无口令";
+        setLocalRefreshStatus(`桥：就绪 · ${base} · mode=${data.mode || "?"} · ${tokenHint}`, "ok");
+        toast("本机刷新桥已连通（Key 仍只在本机）");
+        return true;
+      } catch (err) {
+        setLocalRefreshStatus("桥：连不上 127.0.0.1（未启动或非本机）", "bad");
+        toast("连不上本机刷新桥。请启动 start-refresh-agent.bat；远程 Pages 需在你这台电脑开桥。", true, 5600);
+        return false;
+      }
+    }
+
+    async function runLocalRefreshBridge() {
+      saveLocalRefreshPrefs();
+      const base = localRefreshBaseUrl();
+      const start = ($("startDate") && $("startDate").value) || "";
+      const end = ($("endDate") && $("endDate").value) || "";
+      let month = (state.selectedMonth || ($("dataMonth") && $("dataMonth").value) || "").trim();
+      if (!month && /^\d{4}-\d{2}/.test(start)) month = start.slice(0, 7);
+      if (!start || !end) {
+        toast("请先选择开始日期与结束日期，再点「本机刷新」", true);
+        setLocalRefreshStatus("桥：缺少开始/结束日期", "bad");
+        return;
+      }
+      if (start > end) {
+        toast("开始日期不能晚于结束日期", true);
+        setLocalRefreshStatus("桥：日期区间无效", "bad");
+        return;
+      }
+      const mode = (($("localRefreshMode") && $("localRefreshMode").value) || "stat");
+      // Always POST picker range; agent forwards -Start/-End/-Month/-LangIds to fetch_open_products.ps1
+      // langIds from dashboard selection — when 「不限语种」 sends 1–20 even if config.json is narrow
+      const langIds = selectedLangIdsForFetch();
+      const body = { mode, start, end, langIds };
+      if (month) body.month = month;
+
+      setLocalRefreshStatus(`桥：拉数中… ${start} → ${end}`, "warn");
+      toast(`已向本机桥提交区间 ${start} ~ ${end}，请稍候…`);
+      const runBtn = $("localRefreshRunBtn");
+      const quickBtn = $("localRefreshQuickBtn");
+      if (runBtn) runBtn.disabled = true;
+      if (quickBtn) quickBtn.disabled = true;
+      try {
+        const res = await fetch(`${base}/refresh`, {
+          method: "POST",
+          cache: "no-store",
+          headers: localRefreshHeaders(true),
+          body: JSON.stringify(body),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          const err = shortenBridgeError((data && (data.detail || data.error)) || `HTTP ${res.status}`);
+          setLocalRefreshStatus(`桥：失败 · ${err}`, "bad");
+          toast(`本机刷新失败：${err}`, true, 7200);
+          setLocalRefreshPanelOpen(true);
+          return;
+        }
+        const doneHint = `桥：完成 · ${data.start || start}→${data.end || end} · ${data.month || month || "—"} · ${data.mode || mode}`;
+        const okMsg = `本机拉数完成 ${start}~${end}（Key 未进网页）`;
+        // 1) Prefer bi embedded in POST /refresh body — file:// needs no second fetch / no local http.
+        const embedded = extractBridgeBi(data);
+        if (embedded) {
+          state.dataFileLabel = "bridge/refresh";
+          applyLoadedPayload(embedded, "bridge", okMsg);
+          setLocalRefreshStatus(doneHint, "ok");
+          return;
+        }
+        // 2) Older agents: GET bridge-served JSON (still no ./data on file://).
+        try {
+          await tryLoadFromBridge(okMsg);
+          setLocalRefreshStatus(doneHint, "ok");
+        } catch (loadErr) {
+          if (!isFileProtocol()) {
+            await refreshData();
+            setLocalRefreshStatus(`桥：拉数完成 · 已尝试重载 ./data`, "ok");
+            toast("本机拉数完成；已重载仓库/本地 JSON（建议更新桥以在响应内嵌 bi）", false, 4800);
+          } else {
+            setLocalRefreshStatus("桥：拉数完成 · 响应无 bi，请更新 local-refresh-agent 后重试", "warn");
+            toast("拉数成功但响应未带 bi：请覆盖更新 local-source-fetch 并重启桥，再点「本机刷新」", true, 7200);
+            setLocalRefreshPanelOpen(true);
+          }
+        }
+      } catch (err) {
+        setLocalRefreshStatus("桥：请求失败（未启动/CORS/非本机）", "bad");
+        toast(`无法连接本机刷新桥：${err.message}`, true, 5600);
+        setLocalRefreshPanelOpen(true);
+      } finally {
+        if (runBtn) runBtn.disabled = false;
+        if (quickBtn) quickBtn.disabled = false;
+      }
+    }
+
+    function wireLocalRefreshBridge() {
+      if (!$("localRefreshToggleBtn") && !$("localRefreshQuickBtn")) return;
+      loadLocalRefreshPrefs();
+      if ($("localRefreshQuickBtn")) {
+        $("localRefreshQuickBtn").addEventListener("click", () => runLocalRefreshBridge());
+      }
+      if ($("localRefreshToggleBtn")) {
+        $("localRefreshToggleBtn").addEventListener("click", () => {
+          const panel = $("localRefreshPanel");
+          const open = panel && panel.hidden;
+          setLocalRefreshPanelOpen(!!open);
+        });
+      }
+      $("localRefreshHideBtn").addEventListener("click", () => setLocalRefreshPanelOpen(false));
+      $("localRefreshProbeBtn").addEventListener("click", () => {
+        saveLocalRefreshPrefs();
+        probeLocalRefreshBridge();
+      });
+      $("localRefreshRunBtn").addEventListener("click", () => runLocalRefreshBridge());
+      ["localRefreshPort", "localRefreshToken", "localRefreshMode"].forEach((id) => {
+        const el = $(id);
+        if (el) el.addEventListener("change", saveLocalRefreshPrefs);
+      });
+    }
+
+    function wire() {
+      applyProtocolHints();
+      rebuildLangChecks();
+      refreshLangModeChips();
+      $("presets").addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-preset]");
+        if (!btn) return;
+        applyPreset(btn.dataset.preset);
+      });
+      $("startDate").addEventListener("change", () => { setPresetActive(""); renderAll(); });
+      $("endDate").addEventListener("change", () => { setPresetActive(""); renderAll(); });
+      $("groupType").addEventListener("change", renderAll);
+      $("dataMonth").addEventListener("change", () => {
+        state.selectedMonth = $("dataMonth").value || "";
+        refreshData();
+      });
+      $("resetBtn").addEventListener("click", () => {
+        defaultMonthRange();
+        setLangMode("four");
+        if (state.raw) renderAll();
+        toast("已重置（四语 + 近两月）");
+      });
+      $("refreshBtn").addEventListener("click", () => refreshData());
+      wireLocalRefreshBridge();
+      if ($("langModeFour")) $("langModeFour").addEventListener("click", () => {
+        setLangMode("four");
+        if (state.raw) renderAll();
+      });
+      if ($("langModeAll")) $("langModeAll").addEventListener("click", () => {
+        setLangMode("all");
+        if (state.raw) renderAll();
+      });
+      if ($("trendLangToggleAll")) {
+        $("trendLangToggleAll").addEventListener("click", () => toggleTrendLangSelectAll());
+      }
+      if ($("trendLangFour")) {
+        $("trendLangFour").addEventListener("click", () => applyTrendLangFour());
+      }
+      if ($("langChecks")) {
+        $("langChecks").addEventListener("change", (e) => {
+          const inp = e.target.closest('input[type="checkbox"][data-lang]');
+          if (!inp) return;
+          if (inp.checked) state.selectedLangs.add(inp.dataset.lang);
+          else state.selectedLangs.delete(inp.dataset.lang);
+          detectLangModeFromSelection();
+          syncHiddenLangFilter();
+          if (state.raw) renderAll();
+        });
+      }
+
+      const boot = async () => {
+        defaultMonthRange();
+        applyProtocolHints();
+        if (isFileProtocol()) {
+          // Try bridge cache first; only then show「本机刷新」引导（不要求本机 http）
+          try {
+            await tryLoadFromBridge("已从本机刷新桥载入");
+            return;
+          } catch (_) { /* bridge offline */ }
+          state.loadMode = "blocked";
+          showDataHint(FILE_BLOCK_HINT);
+          setLocalRefreshPanelOpen(true);
+          toast(FILE_BLOCK_HINT, true, 5600);
+          return;
+        }
+        await loadMonthsList();
+        await refreshData();
+      };
+      if (window.Chart) boot();
+      else {
+        const wait = setInterval(() => {
+          if (window.Chart) { clearInterval(wait); boot(); }
+        }, 40);
+        setTimeout(() => { clearInterval(wait); boot(); }, 2000);
+      }
+    }
+
+    wire();
+  </script>
+</body>
+</html>
