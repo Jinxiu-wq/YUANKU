@@ -1,0 +1,10 @@
+{
+  "host": "192.168.1.88",
+  "port": 8766,
+  "notes": [
+    "Publish as data/bridge-config.json on GitHub Pages (NO secrets).",
+    "host = owner PC LAN IP (ipconfig). Colleagues on same company LAN use this for 「查询」.",
+    "Do NOT put bridge token, api.key, Cookie, or Authorization here.",
+    "Bridge token is entered once in 主机高级 → saved only in browser localStorage."
+  ]
+}
