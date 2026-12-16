@@ -253,9 +253,8 @@
       </div>
       <div class="preset-row" style="margin-left:auto">
         <button type="button" class="ghost" id="resetBtn">重置</button>
-        <button type="button" class="primary" id="refreshBtn">刷新</button>
-        <button type="button" class="primary" id="localRefreshQuickBtn" title="本机 127.0.0.1 刷新桥">本机刷新</button>
-        <button type="button" class="ghost" id="localRefreshToggleBtn" title="桥设置">桥设置</button>
+        <button type="button" class="primary" id="queryBtn" title="重载已发布的 data/bi-data.json（同事零下载）">查询</button>
+        <button type="button" class="ghost" id="localRefreshToggleBtn" title="仅业主机：本机拉数桥（端口/口令）">主机高级</button>
       </div>
     </section>
 
@@ -270,14 +269,14 @@
     <section class="local-refresh-panel" id="localRefreshPanel" hidden>
       <div class="panel">
         <h2>
-          本机刷新桥
+          主机高级 · 本机拉数桥
           <span class="panel-tools">
             <button type="button" class="ghost" id="localRefreshHideBtn">收起</button>
             <button type="button" class="ghost" id="localRefreshProbeBtn">检测</button>
-            <button type="button" class="primary" id="localRefreshRunBtn">拉数</button>
+            <button type="button" class="primary" id="localRefreshRunBtn">向本机拉数</button>
           </span>
         </h2>
-        <p class="local-refresh-lead">信号发到本机 127.0.0.1；Key 只在本机脚本读取。</p>
+        <p class="local-refresh-lead">仅业主机需要：信号发到本机 127.0.0.1，Key 只读 secrets\api.key。同事请只点「查询」重载已发布 JSON，无需端口/口令。</p>
         <div class="local-refresh-fields">
           <div class="field">
             <label for="localRefreshPort">端口</label>
@@ -408,10 +407,10 @@
       x.setDate(x.getDate() + n);
       return x;
     }
-    // file:// 无需另开本机 http：走「本机刷新」桥，POST /refresh 响应内嵌 bi 即可出图
-    const FILE_BLOCK_HINT = "file:// 请点「本机刷新」经桥加载（无需另开本机 http）";
-    const DATA_MISSING_HINT = "未找到 ./data/bi-data.json；请本机刷新或上传 JSON";
-    const PAGES_HINT = "已读 ./data/bi-data.json";
+    // Pages「查询」= 重载同域已发布 JSON；file:// 业主机可用「主机高级」向本机桥拉数
+    const FILE_BLOCK_HINT = "file:// 请开本机桥后点「查询」，或展开「主机高级」向本机拉数";
+    const DATA_MISSING_HINT = "未找到 ./data/bi-data.json；请等业主机发布，或本机「主机高级」拉数";
+    const PAGES_HINT = "已读发布数据 ./data/bi-data.json";
     const isFileProtocol = () => location.protocol === "file:";
     const isHttpProtocol = () => location.protocol === "http:" || location.protocol === "https:";
 
@@ -436,7 +435,7 @@
       const payload = await jr.json();
       if (!looksLikeBiPayload(payload)) throw new Error("bridge JSON shape unexpected");
       state.dataFileLabel = "bridge/bi-data.json";
-      applyLoadedPayload(payload, "bridge", okMsg || "已从本机刷新桥载入");
+      applyLoadedPayload(payload, "bridge", okMsg || "已从本机桥载入");
       return true;
     }
 
@@ -1260,7 +1259,7 @@
       let hint = `./data/${state.dataFileLabel}`;
       if (state.loadMode === "blocked") hint = FILE_BLOCK_HINT;
       else if (state.loadMode === "missing") hint = DATA_MISSING_HINT;
-      else if (state.loadMode === "bridge") hint = "本机刷新桥";
+      else if (state.loadMode === "bridge") hint = "本机拉数桥";
       else if (filtered.placeholder || raw._compat) hint = "趋势占位";
       else if (state.loadMode === "sample") hint = "样例";
       $("hintPill").textContent = hint;
@@ -1306,21 +1305,20 @@
 
     async function refreshData({ preferSample = false } = {}) {
       const bust = `t=${Date.now()}`;
-      // file://：不读 ./data；优先从桥 GET，否则引导「本机刷新」（无需另开本机 http）
+      // file://：不读 ./data；优先从桥 GET，否则引导「查询」/主机高级（无需另开本机 http）
       if (isFileProtocol() && !preferSample) {
         try {
-          await tryLoadFromBridge("已从本机刷新桥重载");
+          await tryLoadFromBridge("已从本机桥重载");
           return;
         } catch (_) { /* bridge offline or empty */ }
         if (state.raw && state.loadMode === "bridge") {
-          toast("file:// 下请用「本机刷新」更新；当前仍显示桥内已载入数据", false, 4800);
+          toast("file:// 下请点「查询」或「主机高级→向本机拉数」；当前仍显示桥内已载入数据", false, 4800);
           renderAll();
           return;
         }
         state.loadMode = "blocked";
         showDataHint(FILE_BLOCK_HINT);
         toast(FILE_BLOCK_HINT, true, 5600);
-        setLocalRefreshPanelOpen(true);
         return;
       }
       try {
@@ -1329,7 +1327,7 @@
             const data = await loadPrimaryBiData(bust);
             const msg = state.usedFallback
               ? `未找到 bi-data-${state.selectedMonth}.json，已回退 bi-data.json`
-              : `已刷新：data/${state.dataFileLabel}`;
+              : `已查询：data/${state.dataFileLabel}`;
             applyLoadedPayload(data, "file", msg);
             return;
           } catch (_) { /* fallthrough */ }
@@ -1341,20 +1339,20 @@
           applyLoadedPayload(
             sample,
             preferSample ? "sample" : "missing",
-            preferSample ? "已载入样例数据" : "未找到 data/bi-data.json，已用样例。请本机刷新或上传 JSON"
+            preferSample ? "已载入样例数据" : "未找到 data/bi-data.json，已用样例。请等发布或主机高级拉数"
           );
           if (!preferSample) {
             showDataHint(DATA_MISSING_HINT);
           }
         } catch (err) {
           state.loadMode = "missing";
-          const msg = `刷新失败：${err.message}。请本机刷新或上传 data/bi-data.json`;
+          const msg = `查询失败：${err.message}。请等业主机发布 data/bi-data.json`;
           showDataHint(msg);
           toast(msg, true, 5600);
         }
       } catch (err) {
         state.loadMode = "missing";
-        const msg = `刷新失败：${err.message}。请本机刷新或上传 JSON`;
+        const msg = `查询失败：${err.message}。请等业主机发布 JSON`;
         showDataHint(msg);
         toast(msg, true, 5600);
       }
@@ -1390,7 +1388,25 @@
       if (!panel) return;
       panel.hidden = !open;
       const btn = $("localRefreshToggleBtn");
-      if (btn) btn.textContent = open ? "收起桥设置" : "桥设置";
+      if (btn) btn.textContent = open ? "收起主机高级" : "主机高级";
+    }
+
+    /** 统一「查询」：Pages/http 重载已发布 JSON；file:// 优先本机桥拉数。同事零下载、网页无 Key。 */
+    async function runQuery() {
+      const btn = $("queryBtn");
+      if (btn) btn.disabled = true;
+      try {
+        if (isFileProtocol()) {
+          // 业主机 file://：经桥即时拉数（仍不读网页 Key）
+          await runLocalRefreshBridge();
+          return;
+        }
+        // GitHub Pages / 本地 http：只重载同域已发布的 data/bi-data.json
+        toast("正在查询已发布数据…");
+        await refreshData();
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     }
 
     function loadLocalRefreshPrefs() {
@@ -1426,16 +1442,16 @@
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.ok) {
           setLocalRefreshStatus(`桥：不可用 HTTP ${res.status}`, "bad");
-          toast("本机刷新桥未就绪。请先双击 local-source-fetch\\start-refresh-agent.bat", true);
+          toast("本机拉数桥未就绪。请先双击 local-source-fetch\\start-refresh-agent.bat", true);
           return false;
         }
         const tokenHint = data.tokenRequired ? "需桥口令" : "无口令";
         setLocalRefreshStatus(`桥：就绪 · ${base} · mode=${data.mode || "?"} · ${tokenHint}`, "ok");
-        toast("本机刷新桥已连通（Key 仍只在本机）");
+        toast("本机拉数桥已连通（Key 仍只在本机）");
         return true;
       } catch (err) {
         setLocalRefreshStatus("桥：连不上 127.0.0.1（未启动或非本机）", "bad");
-        toast("连不上本机刷新桥。请启动 start-refresh-agent.bat；远程 Pages 需在你这台电脑开桥。", true, 5600);
+        toast("连不上本机桥。请启动 start-refresh-agent.bat；同事用 Pages「查询」即可，无需开桥。", true, 5600);
         return false;
       }
     }
@@ -1448,7 +1464,7 @@
       let month = (state.selectedMonth || ($("dataMonth") && $("dataMonth").value) || "").trim();
       if (!month && /^\d{4}-\d{2}/.test(start)) month = start.slice(0, 7);
       if (!start || !end) {
-        toast("请先选择开始日期与结束日期，再点「本机刷新」", true);
+        toast("请先选择开始日期与结束日期，再向本机拉数", true);
         setLocalRefreshStatus("桥：缺少开始/结束日期", "bad");
         return;
       }
@@ -1467,9 +1483,9 @@
       setLocalRefreshStatus(`桥：拉数中… ${start} → ${end}`, "warn");
       toast(`已向本机桥提交区间 ${start} ~ ${end}，请稍候…`);
       const runBtn = $("localRefreshRunBtn");
-      const quickBtn = $("localRefreshQuickBtn");
+      const queryBtn = $("queryBtn");
       if (runBtn) runBtn.disabled = true;
-      if (quickBtn) quickBtn.disabled = true;
+      if (queryBtn) queryBtn.disabled = true;
       try {
         const res = await fetch(`${base}/refresh`, {
           method: "POST",
@@ -1481,7 +1497,7 @@
         if (!res.ok || !data.ok) {
           const err = shortenBridgeError((data && (data.detail || data.error)) || `HTTP ${res.status}`);
           setLocalRefreshStatus(`桥：失败 · ${err}`, "bad");
-          toast(`本机刷新失败：${err}`, true, 7200);
+          toast(`本机拉数失败：${err}`, true, 7200);
           setLocalRefreshPanelOpen(true);
           return;
         }
@@ -1506,26 +1522,23 @@
             toast("本机拉数完成；已重载仓库/本地 JSON（建议更新桥以在响应内嵌 bi）", false, 4800);
           } else {
             setLocalRefreshStatus("桥：拉数完成 · 响应无 bi，请更新 local-refresh-agent 后重试", "warn");
-            toast("拉数成功但响应未带 bi：请覆盖更新 local-source-fetch 并重启桥，再点「本机刷新」", true, 7200);
+            toast("拉数成功但响应未带 bi：请覆盖更新 local-source-fetch 并重启桥，再点「查询」", true, 7200);
             setLocalRefreshPanelOpen(true);
           }
         }
       } catch (err) {
         setLocalRefreshStatus("桥：请求失败（未启动/CORS/非本机）", "bad");
-        toast(`无法连接本机刷新桥：${err.message}`, true, 5600);
+        toast(`无法连接本机拉数桥：${err.message}`, true, 5600);
         setLocalRefreshPanelOpen(true);
       } finally {
         if (runBtn) runBtn.disabled = false;
-        if (quickBtn) quickBtn.disabled = false;
+        if (queryBtn) queryBtn.disabled = false;
       }
     }
 
     function wireLocalRefreshBridge() {
-      if (!$("localRefreshToggleBtn") && !$("localRefreshQuickBtn")) return;
+      if (!$("localRefreshToggleBtn") && !$("localRefreshRunBtn")) return;
       loadLocalRefreshPrefs();
-      if ($("localRefreshQuickBtn")) {
-        $("localRefreshQuickBtn").addEventListener("click", () => runLocalRefreshBridge());
-      }
       if ($("localRefreshToggleBtn")) {
         $("localRefreshToggleBtn").addEventListener("click", () => {
           const panel = $("localRefreshPanel");
@@ -1533,12 +1546,18 @@
           setLocalRefreshPanelOpen(!!open);
         });
       }
-      $("localRefreshHideBtn").addEventListener("click", () => setLocalRefreshPanelOpen(false));
-      $("localRefreshProbeBtn").addEventListener("click", () => {
-        saveLocalRefreshPrefs();
-        probeLocalRefreshBridge();
-      });
-      $("localRefreshRunBtn").addEventListener("click", () => runLocalRefreshBridge());
+      if ($("localRefreshHideBtn")) {
+        $("localRefreshHideBtn").addEventListener("click", () => setLocalRefreshPanelOpen(false));
+      }
+      if ($("localRefreshProbeBtn")) {
+        $("localRefreshProbeBtn").addEventListener("click", () => {
+          saveLocalRefreshPrefs();
+          probeLocalRefreshBridge();
+        });
+      }
+      if ($("localRefreshRunBtn")) {
+        $("localRefreshRunBtn").addEventListener("click", () => runLocalRefreshBridge());
+      }
       ["localRefreshPort", "localRefreshToken", "localRefreshMode"].forEach((id) => {
         const el = $(id);
         if (el) el.addEventListener("change", saveLocalRefreshPrefs);
@@ -1567,7 +1586,7 @@
         if (state.raw) renderAll();
         toast("已重置（四语 + 近两月）");
       });
-      $("refreshBtn").addEventListener("click", () => refreshData());
+      if ($("queryBtn")) $("queryBtn").addEventListener("click", () => runQuery());
       wireLocalRefreshBridge();
       if ($("langModeFour")) $("langModeFour").addEventListener("click", () => {
         setLangMode("four");
@@ -1599,14 +1618,14 @@
         defaultMonthRange();
         applyProtocolHints();
         if (isFileProtocol()) {
-          // Try bridge cache first; only then show「本机刷新」引导（不要求本机 http）
+          // Try bridge cache first; only then show「查询」引导（不要求本机 http）
           try {
-            await tryLoadFromBridge("已从本机刷新桥载入");
+            await tryLoadFromBridge("已从本机桥载入");
             return;
           } catch (_) { /* bridge offline */ }
           state.loadMode = "blocked";
           showDataHint(FILE_BLOCK_HINT);
-          setLocalRefreshPanelOpen(true);
+          // 不自动展开主机高级，避免干扰；提示点「查询」或手动开高级
           toast(FILE_BLOCK_HINT, true, 5600);
           return;
         }
