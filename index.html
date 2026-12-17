@@ -762,15 +762,71 @@
       return day >= start && day <= end;
     }
 
-    function computeDod(daySeries) {
-      if (!daySeries || daySeries.length < 2) {
-        return { pct: null, last: null, prev: null, spark: (daySeries || []).map((s) => s.sum) };
+    /** Parse YYYY-MM-DD as local calendar date. */
+    function parseYmd(s) {
+      if (!s || String(s).length < 10) return null;
+      const y = Number(String(s).slice(0, 4));
+      const m = Number(String(s).slice(5, 7));
+      const d = Number(String(s).slice(8, 10));
+      if (!y || !m || !d) return null;
+      return new Date(y, m - 1, d);
+    }
+
+    /** Inclusive day count of [start, end]; null if invalid. */
+    function inclusiveDayCount(startStr, endStr) {
+      const a = parseYmd(startStr);
+      const b = parseYmd(endStr);
+      if (!a || !b || b < a) return null;
+      return Math.round((b - a) / 86400000) + 1;
+    }
+
+    /**
+     * Previous period of equal length, immediately before start.
+     * e.g. 10.1–10.30 → 9.1–9.30; 12.15–12.17 → 12.12–12.14
+     */
+    function prevPeriodRange(startStr, endStr) {
+      const days = inclusiveDayCount(startStr, endStr);
+      const start = parseYmd(startStr);
+      if (!days || !start) return null;
+      const prevEnd = addDays(start, -1);
+      const prevStart = addDays(prevEnd, -(days - 1));
+      return { start: fmtDate(prevStart), end: fmtDate(prevEnd), days };
+    }
+
+    function sumSeriesInRange(daySeries, start, end) {
+      let total = 0;
+      const spark = [];
+      const sorted = [...(daySeries || [])]
+        .filter((r) => {
+          const day = String(r.period || "").slice(0, 10);
+          return day >= start && day <= end;
+        })
+        .sort((a, b) => String(a.period).localeCompare(String(b.period)));
+      for (const row of sorted) {
+        const v = Number(row.sum) || 0;
+        total += v;
+        spark.push(v);
       }
-      const sorted = [...daySeries].sort((a, b) => a.period.localeCompare(b.period));
-      const last = sorted[sorted.length - 1];
-      const prev = sorted[sorted.length - 2];
-      const pct = prev.sum === 0 ? null : ((last.sum - prev.sum) / prev.sum) * 100;
-      return { pct, last: last.sum, prev: prev.sum, spark: sorted.map((s) => s.sum), lastPeriod: last.period, prevPeriod: prev.period };
+      return { total, spark };
+    }
+
+    /** 周期环比：当前区间总量 vs 上一等长紧挨区间总量。 */
+    function computePeriodOverPeriod(daySeries, start, end) {
+      const prevRange = prevPeriodRange(start, end);
+      if (!prevRange || !start || !end) {
+        return { pct: null, last: null, prev: null, spark: [], lastPeriod: null, prevPeriod: null };
+      }
+      const cur = sumSeriesInRange(daySeries, start, end);
+      const prv = sumSeriesInRange(daySeries, prevRange.start, prevRange.end);
+      const pct = prv.total === 0 ? null : ((cur.total - prv.total) / prv.total) * 100;
+      return {
+        pct,
+        last: cur.total,
+        prev: prv.total,
+        spark: cur.spark,
+        lastPeriod: `${start}~${end}`,
+        prevPeriod: `${prevRange.start}~${prevRange.end}`,
+      };
     }
 
     function sparkSvg(values, color = "#2bb7a9") {
@@ -918,8 +974,12 @@
       }
       const langsWithData = langs.filter((l) => l.count > 0).length;
 
-      const daySeries = (raw.series.day || []).filter((r) => inRange(r.period, start, end, "day"));
-      const dod = computeDod(daySeries.length ? daySeries : (groupType === "day" ? series : []));
+      // 周期环比需完整按日序列（含上一周期），再单独滤出当前区间供迷你趋势
+      const allDaySeries = (raw.series.day || []).length
+        ? raw.series.day
+        : (groupType === "day" ? series : []);
+      const daySeries = (allDaySeries || []).filter((r) => inRange(r.period, start, end, "day"));
+      const dod = computePeriodOverPeriod(allDaySeries, start, end);
 
       // 产品总数：优先 totals 跨语种去重（stat API total ≈1139）；无 totals 再算明细 ID
       const fromTotals = Number(raw.totals.productUniqueCount);
@@ -943,12 +1003,16 @@
     function renderKpis(filtered) {
       const dod = filtered.dod;
       let deltaHtml = `<span class="delta flat">—</span>`;
-      let dodHint = "需按日 series（至少 2 天）";
+      let dodHint = "需按日 series 覆盖当前与上一周期";
+      if (dod.prevPeriod && dod.lastPeriod) {
+        dodHint = `${dod.prevPeriod} ${Number(dod.prev || 0).toLocaleString("zh-CN")} → ${dod.lastPeriod} ${Number(dod.last || 0).toLocaleString("zh-CN")}`;
+      }
       if (dod.pct != null) {
         const cls = dod.pct > 0 ? "up" : dod.pct < 0 ? "down" : "flat";
         const sign = dod.pct > 0 ? "+" : "";
         deltaHtml = `<span class="delta ${cls}">${sign}${dod.pct.toFixed(1)}%</span>`;
-        dodHint = `${dod.prevPeriod} ${dod.prev} → ${dod.lastPeriod} ${dod.last}`;
+      } else if (dod.prevPeriod && dod.prev === 0 && (dod.last || 0) > 0) {
+        dodHint = `${dod.prevPeriod} 为 0，无法算环比；当前 ${dod.lastPeriod} ${Number(dod.last).toLocaleString("zh-CN")}`;
       }
       const productVal = filtered.productUnique == null ? "—" : Number(filtered.productUnique).toLocaleString("zh-CN");
       // 语种总数：当前勾选/已载入语种 count 不去重之和（≠有数据语种个数）
@@ -968,7 +1032,7 @@
           <div class="hint">${hint}</div>
         </article>
         <article class="kpi">
-          <div class="label">日环比</div>
+          <div class="label">周期环比</div>
           <div class="value">${dod.last != null ? Number(dod.last).toLocaleString("zh-CN") : "—"}</div>
           ${deltaHtml}
           <div class="hint">${dodHint}</div>
