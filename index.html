@@ -208,12 +208,6 @@
 
     <section class="filters" aria-label="筛选条">
       <div class="field">
-        <label for="dataMonth">数据月份</label>
-        <select id="dataMonth">
-          <option value="">默认</option>
-        </select>
-      </div>
-      <div class="field">
         <label for="startDate">开始日期</label>
         <input type="date" id="startDate" />
       </div>
@@ -260,7 +254,6 @@
 
     <div class="status-bar">
       <span class="pill" id="sourcePill">数据源：—</span>
-      <span class="pill" id="monthPill">月份：默认</span>
       <span class="pill" id="rangePill">区间：—</span>
       <span class="pill" id="metaPill">生成：—</span>
       <span class="pill warn" id="hintPill">读 ./data/bi-data.json</span>
@@ -382,14 +375,11 @@
     const state = {
       raw: null,
       filtered: null,
-      activePreset: "twoMonths",
+      activePreset: "monthToToday",
       chart: null,
       loadMode: "none",
       rows: [],
-      selectedMonth: "",
-      monthsList: [],
       dataFileLabel: "bi-data.json",
-      usedFallback: false,
       langScope: "four", // four | all | custom
       selectedLangs: new Set(DEFAULT_CHECKED_LANGS),
     };
@@ -500,43 +490,6 @@
       return "…" + s.slice(s.length - maxLen);
     }
 
-    function populateMonthSelect(months) {
-      const sel = $("dataMonth");
-      const keep = state.selectedMonth;
-      sel.innerHTML = `<option value="">默认</option>`;
-      const list = Array.isArray(months) ? months.filter((m) => /^\d{4}-\d{2}$/.test(String(m))) : [];
-      state.monthsList = list;
-      for (const m of list) {
-        const opt = document.createElement("option");
-        opt.value = m;
-        opt.textContent = m;
-        sel.appendChild(opt);
-      }
-      if (keep && list.includes(keep)) sel.value = keep;
-      else if (!keep && list.length) {
-        // 有 months.json 时默认选最近一个月（列表按写入顺序，取最后一项）
-        const latest = list[list.length - 1];
-        sel.value = latest;
-        state.selectedMonth = latest;
-      } else {
-        sel.value = "";
-        state.selectedMonth = "";
-      }
-    }
-
-    async function loadMonthsList() {
-      if (isFileProtocol()) {
-        populateMonthSelect([]);
-        return;
-      }
-      try {
-        const months = await fetchJson(`./data/months.json?t=${Date.now()}`);
-        populateMonthSelect(months);
-      } catch (_) {
-        populateMonthSelect([]);
-      }
-    }
-
     function applyLoadedPayload(data, mode, okMsg) {
       state.raw = normalizePayload(data);
       state.loadMode = mode;
@@ -555,11 +508,16 @@
       $("endDate").value = fmtDate(end);
       setPresetActive(presetKey || "");
     }
-    function defaultMonthRange() {
-      // 默认：上月 1 日 ～ 本月最后一天（如 11-01～12-31）
-      const now = new Date();
+    /** 底层数据默认窗口：上月 1 日 ～ 本月最后一天（近两月）。 */
+    function twoMonthsDataRange(now = new Date()) {
       const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      applyRangeToInputs(startOfMonth(prev), endOfMonth(now), "twoMonths");
+      return { start: fmtDate(startOfMonth(prev)), end: fmtDate(endOfMonth(now)) };
+    }
+
+    function defaultMonthRange() {
+      // 默认展现：当月 1 号 ～ 今天（近两月仅作底层数据范围，不写入筛选框）
+      const now = new Date();
+      applyRangeToInputs(startOfMonth(now), now, "monthToToday");
       $("groupType").value = "day";
     }
     function applyPreset(key) {
@@ -1341,13 +1299,6 @@
       const src = raw.source || state.loadMode;
       $("sourcePill").textContent = `数据源：${src}`;
       $("sourcePill").className = "pill " + (src === "sample" ? "warn" : "ok");
-      const monthLabel = state.selectedMonth
-        ? (state.usedFallback
-          ? `${state.selectedMonth}（缺月文件 → ${state.dataFileLabel}）`
-          : state.selectedMonth)
-        : "默认";
-      $("monthPill").textContent = `月份：${monthLabel}`;
-      $("monthPill").className = "pill " + (state.usedFallback ? "warn" : "ok");
       $("rangePill").textContent = `区间：${filtered.start} ~ ${filtered.end}`;
       $("metaPill").textContent = `生成：${raw.generatedAt}（${raw.timezone || "Asia/Shanghai"}）`;
       let hint = `./data/${state.dataFileLabel}`;
@@ -1378,21 +1329,7 @@
     }
 
     async function loadPrimaryBiData(bust) {
-      state.usedFallback = false;
-      const month = state.selectedMonth;
-      if (month) {
-        const monthFile = `bi-data-${month}.json`;
-        try {
-          const data = await fetchJson(`./data/${monthFile}?${bust}`);
-          state.dataFileLabel = monthFile;
-          return data;
-        } catch (_) {
-          const data = await fetchJson(`./data/bi-data.json?${bust}`);
-          state.dataFileLabel = "bi-data.json";
-          state.usedFallback = true;
-          return data;
-        }
-      }
+      // 默认底层：已发布 bi-data.json（近两月归档）；展现区间由日期筛选单独过滤
       const data = await fetchJson(`./data/bi-data.json?${bust}`);
       state.dataFileLabel = "bi-data.json";
       return data;
@@ -1420,19 +1357,13 @@
         if (!preferSample) {
           try {
             const data = await loadPrimaryBiData(bust);
-            const msg = quiet
-              ? null
-              : (state.usedFallback
-                ? `未找到 bi-data-${state.selectedMonth}.json，已回退 bi-data.json`
-                : `已查询：data/${state.dataFileLabel}`);
-            applyLoadedPayload(data, "file", msg);
+            applyLoadedPayload(data, "file", quiet ? null : `已查询：data/${state.dataFileLabel}`);
             return;
           } catch (_) { /* fallthrough */ }
         }
         try {
           const sample = await fetchJson(`./data/sample-bi-data.json?${bust}`);
           state.dataFileLabel = "sample-bi-data.json";
-          state.usedFallback = false;
           applyLoadedPayload(
             sample,
             preferSample ? "sample" : "missing",
@@ -1593,38 +1524,54 @@
     }
 
     /**
+     * 查询拉数区间：所选展现区间再往前拼一个等长上一周期（prevStart～end），
+     * 以便环比有对比基数；KPI/图表仍按日期框 start～end 过滤。
+     */
+    function fetchRangeForQuery(displayStart, displayEnd) {
+      const prev = prevPeriodRange(displayStart, displayEnd);
+      if (!prev) return { start: displayStart, end: displayEnd, prev: null };
+      return { start: prev.start, end: displayEnd, prev };
+    }
+
+    /**
      * POST date range + langs to owner host bridge (Mode=stat).
-     * Does NOT constrain to month archive — date pickers are authoritative.
+     * Fetch window is MoM-extended; date pickers remain the display range.
      * @param {{ fallbackPublished?: boolean }} opts
      */
     async function runLocalRefreshBridge(opts = {}) {
       const fallbackPublished = !!opts.fallbackPublished;
       saveLocalRefreshPrefs();
       const base = localRefreshBaseUrl();
-      const start = ($("startDate") && $("startDate").value) || "";
-      const end = ($("endDate") && $("endDate").value) || "";
-      // Query path: free date range. Month is optional archive hint only (not required).
-      let month = "";
-      if (/^\d{4}-\d{2}/.test(start)) month = start.slice(0, 7);
-      if (!start || !end) {
+      const displayStart = ($("startDate") && $("startDate").value) || "";
+      const displayEnd = ($("endDate") && $("endDate").value) || "";
+      if (!displayStart || !displayEnd) {
         toast("请先选择开始日期与结束日期，再点「查询」", true);
         setLocalRefreshStatus("桥：缺少开始/结束日期", "bad");
         return;
       }
-      if (start > end) {
+      if (displayStart > displayEnd) {
         toast("开始日期不能晚于结束日期", true);
         setLocalRefreshStatus("桥：日期区间无效", "bad");
         return;
       }
+      const fetchRange = fetchRangeForQuery(displayStart, displayEnd);
+      const start = fetchRange.start;
+      const end = fetchRange.end;
+      // Archive hint from fetch start (covers previous period month)
+      let month = "";
+      if (/^\d{4}-\d{2}/.test(start)) month = start.slice(0, 7);
       // Default: no bridge token required (same-company LAN). Only send header if user filled one.
       const mode = (($("localRefreshMode") && $("localRefreshMode").value) || "stat");
-      // Always POST picker range + langIds; agent pulls Mode=stat with Key on host PC
+      // Always POST MoM-extended range + langIds; agent pulls Mode=stat with Key on host PC
       const langIds = selectedLangIdsForFetch();
       const body = { mode, start, end, langIds };
       if (month) body.month = month;
 
-      setLocalRefreshStatus(`桥：拉数中… ${base} · ${start} → ${end}`, "warn");
-      toast(`已向主机桥提交区间 ${start} ~ ${end}，请稍候…`);
+      const prevHint = fetchRange.prev
+        ? `（含上一周期 ${fetchRange.prev.start}~${fetchRange.prev.end}）`
+        : "";
+      setLocalRefreshStatus(`桥：拉数中… ${base} · ${start} → ${end}${prevHint}`, "warn");
+      toast(`已向主机桥提交拉数 ${start} ~ ${end}${prevHint}；展现仍为 ${displayStart}~${displayEnd}`);
       const runBtn = $("localRefreshRunBtn");
       const queryBtn = $("queryBtn");
       if (runBtn) runBtn.disabled = true;
@@ -1649,8 +1596,8 @@
           setLocalRefreshPanelOpen(true);
           return;
         }
-        const doneHint = `桥：完成 · ${data.start || start}→${data.end || end} · ${data.mode || mode}`;
-        const okMsg = `已拉取 ${start}~${end}，鉴权仅在本机`;
+        const doneHint = `桥：完成 · ${data.start || start}→${data.end || end} · 展现 ${displayStart}~${displayEnd} · ${data.mode || mode}`;
+        const okMsg = `已拉取 ${start}~${end}（展现 ${displayStart}~${displayEnd}），鉴权仅在本机`;
         // Prefer bi embedded in POST /refresh body
         const embedded = extractBridgeBi(data);
         if (embedded) {
@@ -1740,16 +1687,11 @@
       $("startDate").addEventListener("change", () => { setPresetActive(""); renderAll(); });
       $("endDate").addEventListener("change", () => { setPresetActive(""); renderAll(); });
       $("groupType").addEventListener("change", renderAll);
-      $("dataMonth").addEventListener("change", () => {
-        // 月份下拉仅加载已发布归档 JSON（可选）；「查询」仍按日期选择器自由区间走主机桥
-        state.selectedMonth = $("dataMonth").value || "";
-        refreshData();
-      });
       $("resetBtn").addEventListener("click", () => {
         defaultMonthRange();
         setLangMode("four");
         if (state.raw) renderAll();
-        toast("已重置（四语 + 近两月）");
+        toast("已重置（四语 + 当月1号～今天）");
       });
       if ($("queryBtn")) $("queryBtn").addEventListener("click", () => runQuery());
       wireLocalRefreshBridge();
@@ -1780,6 +1722,7 @@
       }
 
       const boot = async () => {
+        // 展现默认当月1号～今天；底层仍加载近两月归档（bi-data.json）
         defaultMonthRange();
         applyProtocolHints();
         await loadPublishedBridgeConfig();
@@ -1794,7 +1737,6 @@
           toast(FILE_BLOCK_HINT, true, 5600);
           return;
         }
-        await loadMonthsList();
         await refreshData();
       };
       if (window.Chart) boot();
