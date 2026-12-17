@@ -1,62 +1,21 @@
-# 入源库监控看板（GitHub Pages · 共享主机）
+# YUANKU · 单页入源库监控看板
 
-Live：**https://jinxiu-wq.github.io/YUANKU/**  
-仓库：[Jinxiu-wq/YUANKU](https://github.com/Jinxiu-wq/YUANKU)
+Live：https://jinxiu-wq.github.io/YUANKU/
 
-浏览器**只读** `data/bi-data.json`。**无 API Key、无 Cookie、无 Authorization 输入。**
+## 同事（零下载 · 默认免口令）
 
----
+1. 打开上面 Pages
+2. 选日期区间与语种 → 点 **「查询」**
+3. 无需下载、无需「主机高级」、无需桥口令、无需 API Key
 
-## 同事（零下载）
+## 业主机（局域网桥）
 
-1. 打开 https://jinxiu-wq.github.io/YUANKU/  
-2. 点 **「查询」**（重载已发布的 JSON）  
-3. 无需安装脚本；忽略「主机高级」
+1. 本机 `local-source-fetch`：`secrets\api.key` + `refresh-agent.config.json`（`bindHost`=`0.0.0.0` 或 LAN IP；**`token` 默认空**）
+2. 防火墙放行 TCP **8766**；必要时 `netsh http add urlacl url=http://+:8766/ user=%USERNAME%`
+3. 把本机局域网 IP 写入并推送 `data/bridge-config.json`（仅 host+port，无密钥）
+4. 启动 `start-refresh-agent.bat`（或登录自启）
+5. 保持开机；同事同网段即可查询
 
----
+可选：在桥配置设 `token` 后，同事才需在「主机高级」选填口令（非 API Key）。
 
-## 业主机（保持开机）
-
-在本机 `local-source-fetch`（Library zip，勿进本仓库）：
-
-1. `secrets\api.key` + `config.json`  
-2. 克隆本仓库，配置 `publish.config.json` → `repoDir`  
-3. `schedule-fetch.bat hourly-publish`（定时拉数并 push `data/`）  
-4. 可选：`install-refresh-agent-autostart.bat`  
-5. 手动：`publish-to-pages.bat fetch`
-
-看板 **「查询」**：Pages 上只重载本仓库已发布 JSON。  
-**「主机高级」**：默认收起，仅业主机调试本机桥。
-
----
-
-## 仓库布局（Pages = `main` / root）
-
-```text
-YUANKU/
-  index.html
-  README.md
-  data/
-    bi-data.json
-    bi-data-YYYY-MM.json
-    months.json
-    sample-bi-data.json
-```
-
-**禁止提交**：`api.key`、secrets、Cookie、含 Authorization 的日志。
-
-### Pages 设置（若站点未开）
-
-Settings → Pages → Deploy from a branch → **`main`** → **`/ (root)`** → Save。
-
----
-
-## 指标口径（摘要）
-
-| 指标 | 口径 |
-| --- | --- |
-| 产品总数 | 跨语种去重 |
-| 语种总数 | 当前勾选语种 count 相加（默认繁/英/韩/泰） |
-| 日环比 | 筛选区间末日相对前日 |
-
-Key 只放业主机 `secrets\api.key`，永不进本仓库 / Pages / 聊天。
+网页与仓库：**无 Cookie、无 API Key、无桥口令**。
