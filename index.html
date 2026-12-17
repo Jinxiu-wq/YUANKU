@@ -208,12 +208,6 @@
 
     <section class="filters" aria-label="筛选条">
       <div class="field">
-        <label for="dataMonth">数据月份</label>
-        <select id="dataMonth">
-          <option value="">默认</option>
-        </select>
-      </div>
-      <div class="field">
         <label for="startDate">开始日期</label>
         <input type="date" id="startDate" />
       </div>
@@ -260,7 +254,6 @@
 
     <div class="status-bar">
       <span class="pill" id="sourcePill">数据源：—</span>
-      <span class="pill" id="monthPill">月份：默认</span>
       <span class="pill" id="rangePill">区间：—</span>
       <span class="pill" id="metaPill">生成：—</span>
       <span class="pill warn" id="hintPill">读 ./data/bi-data.json</span>
@@ -386,10 +379,7 @@
       chart: null,
       loadMode: "none",
       rows: [],
-      selectedMonth: "",
-      monthsList: [],
       dataFileLabel: "bi-data.json",
-      usedFallback: false,
       langScope: "four", // four | all | custom
       selectedLangs: new Set(DEFAULT_CHECKED_LANGS),
     };
@@ -476,43 +466,6 @@
       if (!s) return "未知错误";
       if (s.length <= maxLen) return s;
       return "…" + s.slice(s.length - maxLen);
-    }
-
-    function populateMonthSelect(months) {
-      const sel = $("dataMonth");
-      const keep = state.selectedMonth;
-      sel.innerHTML = `<option value="">默认</option>`;
-      const list = Array.isArray(months) ? months.filter((m) => /^\d{4}-\d{2}$/.test(String(m))) : [];
-      state.monthsList = list;
-      for (const m of list) {
-        const opt = document.createElement("option");
-        opt.value = m;
-        opt.textContent = m;
-        sel.appendChild(opt);
-      }
-      if (keep && list.includes(keep)) sel.value = keep;
-      else if (!keep && list.length) {
-        // 有 months.json 时默认选最近一个月（列表按写入顺序，取最后一项）
-        const latest = list[list.length - 1];
-        sel.value = latest;
-        state.selectedMonth = latest;
-      } else {
-        sel.value = "";
-        state.selectedMonth = "";
-      }
-    }
-
-    async function loadMonthsList() {
-      if (isFileProtocol()) {
-        populateMonthSelect([]);
-        return;
-      }
-      try {
-        const months = await fetchJson(`./data/months.json?t=${Date.now()}`);
-        populateMonthSelect(months);
-      } catch (_) {
-        populateMonthSelect([]);
-      }
     }
 
     function applyLoadedPayload(data, mode, okMsg) {
@@ -1251,13 +1204,6 @@
       const src = raw.source || state.loadMode;
       $("sourcePill").textContent = `数据源：${src}`;
       $("sourcePill").className = "pill " + (src === "sample" ? "warn" : "ok");
-      const monthLabel = state.selectedMonth
-        ? (state.usedFallback
-          ? `${state.selectedMonth}（缺月文件 → ${state.dataFileLabel}）`
-          : state.selectedMonth)
-        : "默认";
-      $("monthPill").textContent = `月份：${monthLabel}`;
-      $("monthPill").className = "pill " + (state.usedFallback ? "warn" : "ok");
       $("rangePill").textContent = `区间：${filtered.start} ~ ${filtered.end}`;
       $("metaPill").textContent = `生成：${raw.generatedAt}（${raw.timezone || "Asia/Shanghai"}）`;
       let hint = `./data/${state.dataFileLabel}`;
@@ -1287,21 +1233,6 @@
     }
 
     async function loadPrimaryBiData(bust) {
-      state.usedFallback = false;
-      const month = state.selectedMonth;
-      if (month) {
-        const monthFile = `bi-data-${month}.json`;
-        try {
-          const data = await fetchJson(`./data/${monthFile}?${bust}`);
-          state.dataFileLabel = monthFile;
-          return data;
-        } catch (_) {
-          const data = await fetchJson(`./data/bi-data.json?${bust}`);
-          state.dataFileLabel = "bi-data.json";
-          state.usedFallback = true;
-          return data;
-        }
-      }
       const data = await fetchJson(`./data/bi-data.json?${bust}`);
       state.dataFileLabel = "bi-data.json";
       return data;
@@ -1329,17 +1260,13 @@
         if (!preferSample) {
           try {
             const data = await loadPrimaryBiData(bust);
-            const msg = state.usedFallback
-              ? `未找到 bi-data-${state.selectedMonth}.json，已回退 bi-data.json`
-              : `已查询：data/${state.dataFileLabel}`;
-            applyLoadedPayload(data, "file", msg);
+            applyLoadedPayload(data, "file", `已查询：data/${state.dataFileLabel}`);
             return;
           } catch (_) { /* fallthrough */ }
         }
         try {
           const sample = await fetchJson(`./data/sample-bi-data.json?${bust}`);
           state.dataFileLabel = "sample-bi-data.json";
-          state.usedFallback = false;
           applyLoadedPayload(
             sample,
             preferSample ? "sample" : "missing",
@@ -1628,11 +1555,6 @@
       $("startDate").addEventListener("change", () => { setPresetActive(""); renderAll(); });
       $("endDate").addEventListener("change", () => { setPresetActive(""); renderAll(); });
       $("groupType").addEventListener("change", renderAll);
-      $("dataMonth").addEventListener("change", () => {
-        // 月份下拉仅加载已发布归档 JSON（可选）；「查询」仍按日期选择器自由区间走主机桥
-        state.selectedMonth = $("dataMonth").value || "";
-        refreshData();
-      });
       $("resetBtn").addEventListener("click", () => {
         defaultMonthRange();
         setLangMode("four");
@@ -1682,7 +1604,6 @@
           toast(FILE_BLOCK_HINT, true, 5600);
           return;
         }
-        await loadMonthsList();
         await refreshData();
       };
       if (window.Chart) boot();
