@@ -254,7 +254,7 @@
       <div class="preset-row" style="margin-left:auto">
         <button type="button" class="ghost" id="resetBtn">重置</button>
         <button type="button" class="primary" id="queryBtn" title="向业主机局域网桥提交日期区间与语种（同事零下载）">查询</button>
-        <button type="button" class="ghost" id="localRefreshToggleBtn" title="业主机 IP/端口/桥口令（口令非 API Key）">主机高级</button>
+        <button type="button" class="ghost" id="localRefreshToggleBtn" title="可选：覆盖业主机 IP/端口；口令仅当机主启用了桥 token">主机高级</button>
       </div>
     </section>
 
@@ -276,7 +276,7 @@
             <button type="button" class="primary" id="localRefreshRunBtn">向主机拉数</button>
           </span>
         </h2>
-        <p class="local-refresh-lead">同公司局域网：浏览器把日期区间 POST 到<strong>业主机</strong>桥（非同事自己的 127.0.0.1）。Key 只在业主机 secrets\api.key。发布的 <code>data/bridge-config.json</code> 只含主机 IP+端口，<strong>不含</strong>口令/Key。桥口令仅存本机 localStorage（非 API Key）。</p>
+        <p class="local-refresh-lead">同公司局域网：浏览器把日期区间 POST 到<strong>业主机</strong>桥（非同事自己的 127.0.0.1）。默认<strong>免口令</strong>——同事只需点「查询」。Key 只在业主机 secrets\api.key。发布的 <code>data/bridge-config.json</code> 只含主机 IP+端口，<strong>不含</strong>口令/Key。若机主在桥配置里设了 token，再在此选填口令（非 API Key，仅存 localStorage）。</p>
         <div class="local-refresh-fields">
           <div class="field">
             <label for="localRefreshHost">业主机 IP</label>
@@ -287,8 +287,8 @@
             <input type="text" id="localRefreshPort" inputmode="numeric" value="8766" autocomplete="off" />
           </div>
           <div class="field">
-            <label for="localRefreshToken">桥口令（必填·局域网）</label>
-            <input type="password" id="localRefreshToken" placeholder="非 API Key · 同事口头领取后填一次" autocomplete="off" />
+            <label for="localRefreshToken">桥口令（可选）</label>
+            <input type="password" id="localRefreshToken" placeholder="默认空；仅机主启用 token 时填写" autocomplete="off" />
           </div>
           <div class="field">
             <label for="localRefreshMode">Mode</label>
@@ -412,7 +412,7 @@
       return x;
     }
     // Pages「查询」= POST 业主机局域网桥（日期区间+语种）；失败可回退已发布 JSON
-    const FILE_BLOCK_HINT = "file:// 请确认主机高级里的业主机 IP/口令后点「查询」";
+    const FILE_BLOCK_HINT = "file:// 请确认主机高级里的业主机 IP 后点「查询」";
     const DATA_MISSING_HINT = "未找到 ./data/bi-data.json；请先「查询」主机桥，或等业主机发布归档";
     const PAGES_HINT = "已读发布数据 ./data/bi-data.json（归档）；点「查询」可按日期向主机桥拉数";
     const isFileProtocol = () => location.protocol === "file:";
@@ -1516,14 +1516,7 @@
         setLocalRefreshStatus("桥：日期区间无效", "bad");
         return;
       }
-      const token = (($("localRefreshToken") && $("localRefreshToken").value) || "").trim();
-      const host = localRefreshHost();
-      if (host !== "127.0.0.1" && host !== "localhost" && !token) {
-        toast("局域网查询需要桥口令（非 API Key）。请展开「主机高级」填写一次。", true, 6400);
-        setLocalRefreshStatus("桥：缺少桥口令", "bad");
-        setLocalRefreshPanelOpen(true);
-        return;
-      }
+      // Default: no bridge token required (same-company LAN). Only send header if user filled one.
       const mode = (($("localRefreshMode") && $("localRefreshMode").value) || "stat");
       // Always POST picker range + langIds; agent pulls Mode=stat with Key on host PC
       const langIds = selectedLangIdsForFetch();

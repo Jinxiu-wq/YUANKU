@@ -3,6 +3,6 @@
   "port": 8766,
   "notes": [
     "PLACEHOLDER — owner replaces host with their LAN IP (e.g. 192.168.x.x) then publish.",
-    "No secrets in this file. Bridge token is never published."
+    "No secrets in this file. Bridge token is never published (default empty = open on LAN)."
   ]
 }
