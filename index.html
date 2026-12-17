@@ -495,7 +495,7 @@
       state.loadMode = mode;
       rebuildLangFilterOptions();
       renderAll();
-      toast(okMsg || "已载入数据");
+      if (okMsg) toast(okMsg);
     }
     function setPresetActive(key) {
       state.activePreset = key;
@@ -1533,24 +1533,45 @@
       return { start: prev.start, end: displayEnd, prev };
     }
 
+    /** True if day series has at least one row whose period falls in [start, end]. */
+    function daySeriesHasAnyInRange(daySeries, start, end) {
+      if (!start || !end) return false;
+      return (daySeries || []).some((r) => {
+        const day = String(r.period || "").slice(0, 10);
+        return day >= start && day <= end;
+      });
+    }
+
+    /**
+     * Published / cached payload lacks any day in the MoM previous period
+     * for the current display range (e.g. bi-data.json only has 12 月 →
+     * default 12-01~today 的上期 11-14~11-30 合计为 0).
+     */
+    function prevPeriodMissingFromRaw(raw, displayStart, displayEnd) {
+      const prev = prevPeriodRange(displayStart, displayEnd);
+      if (!prev) return false;
+      return !daySeriesHasAnyInRange(raw?.series?.day || [], prev.start, prev.end);
+    }
+
     /**
      * POST date range + langs to owner host bridge (Mode=stat).
      * Fetch window is MoM-extended; date pickers remain the display range.
-     * @param {{ fallbackPublished?: boolean }} opts
+     * @param {{ fallbackPublished?: boolean, autoBoot?: boolean }} opts
      */
     async function runLocalRefreshBridge(opts = {}) {
       const fallbackPublished = !!opts.fallbackPublished;
+      const autoBoot = !!opts.autoBoot;
       saveLocalRefreshPrefs();
       const base = localRefreshBaseUrl();
       const displayStart = ($("startDate") && $("startDate").value) || "";
       const displayEnd = ($("endDate") && $("endDate").value) || "";
       if (!displayStart || !displayEnd) {
-        toast("请先选择开始日期与结束日期，再点「查询」", true);
+        if (!autoBoot) toast("请先选择开始日期与结束日期，再点「查询」", true);
         setLocalRefreshStatus("桥：缺少开始/结束日期", "bad");
         return;
       }
       if (displayStart > displayEnd) {
-        toast("开始日期不能晚于结束日期", true);
+        if (!autoBoot) toast("开始日期不能晚于结束日期", true);
         setLocalRefreshStatus("桥：日期区间无效", "bad");
         return;
       }
@@ -1571,7 +1592,11 @@
         ? `（含上一周期 ${fetchRange.prev.start}~${fetchRange.prev.end}）`
         : "";
       setLocalRefreshStatus(`桥：拉数中… ${base} · ${start} → ${end}${prevHint}`, "warn");
-      toast(`已向主机桥提交拉数 ${start} ~ ${end}${prevHint}；展现仍为 ${displayStart}~${displayEnd}`);
+      if (autoBoot) {
+        toast(`默认补拉环比上期 ${start} ~ ${end}；展现仍为 ${displayStart}~${displayEnd}`);
+      } else {
+        toast(`已向主机桥提交拉数 ${start} ~ ${end}${prevHint}；展现仍为 ${displayStart}~${displayEnd}`);
+      }
       const runBtn = $("localRefreshRunBtn");
       const queryBtn = $("queryBtn");
       if (runBtn) runBtn.disabled = true;
@@ -1588,16 +1613,23 @@
           const err = shortenBridgeError((data && (data.detail || data.error)) || `HTTP ${res.status}`);
           setLocalRefreshStatus(`桥：失败 · ${err}`, "bad");
           if (fallbackPublished) {
-            toast(`主机桥失败（${err}），已临时显示发布档；修好桥后再查`, true, 7200);
-            await refreshData({ quiet: true });
+            if (!autoBoot || !state.raw) {
+              toast(`主机桥失败（${err}），已临时显示发布档；修好桥后再查`, true, 7200);
+            }
+            if (!state.raw) await refreshData({ quiet: true });
+            else if (autoBoot) {
+              showDataHint("发布档缺上一周期；同网段点「查询」或修好桥后刷新可补拉");
+            }
             return;
           }
-          toast(`主机拉数失败：${err}`, true, 7200);
+          if (!autoBoot) toast(`主机拉数失败：${err}`, true, 7200);
           setLocalRefreshPanelOpen(true);
           return;
         }
         const doneHint = `桥：完成 · ${data.start || start}→${data.end || end} · 展现 ${displayStart}~${displayEnd} · ${data.mode || mode}`;
-        const okMsg = `已拉取 ${start}~${end}（展现 ${displayStart}~${displayEnd}），鉴权仅在本机`;
+        const okMsg = autoBoot
+          ? `已自动补拉 ${start}~${end}（展现 ${displayStart}~${displayEnd}）`
+          : `已拉取 ${start}~${end}（展现 ${displayStart}~${displayEnd}），鉴权仅在本机`;
         // Prefer bi embedded in POST /refresh body
         const embedded = extractBridgeBi(data);
         if (embedded) {
@@ -1611,12 +1643,12 @@
           setLocalRefreshStatus(doneHint, "ok");
         } catch (loadErr) {
           if (fallbackPublished) {
-            await refreshData({ quiet: true });
+            if (!state.raw) await refreshData({ quiet: true });
             setLocalRefreshStatus(`桥：拉数完成 · 已回退 ./data`, "ok");
-            toast("主机拉数完成；响应无 bi，已回退已发布 JSON（请更新桥）", false, 4800);
+            if (!autoBoot) toast("主机拉数完成；响应无 bi，已回退已发布 JSON（请更新桥）", false, 4800);
           } else {
             setLocalRefreshStatus("桥：拉数完成 · 响应无 bi，请更新 local-refresh-agent 后重试", "warn");
-            toast("拉数成功但响应未带 bi：请覆盖更新 local-source-fetch 并重启桥", true, 7200);
+            if (!autoBoot) toast("拉数成功但响应未带 bi：请覆盖更新 local-source-fetch 并重启桥", true, 7200);
             setLocalRefreshPanelOpen(true);
           }
         }
@@ -1625,26 +1657,52 @@
         if (lna) {
           setLocalRefreshStatus("桥：Chrome 未允许本地网络访问（非桥宕机）", "bad");
           showDataHint(LNA_HELP);
-          setLocalRefreshPanelOpen(true);
+          if (!autoBoot) setLocalRefreshPanelOpen(true);
           toast(LNA_HELP, true, 16000);
           // Still show published archive so page is not blank — but do NOT overwrite LNA toast.
-          if (fallbackPublished) {
+          if (fallbackPublished && !state.raw) {
             try { await refreshData({ quiet: true }); } catch (_) { /* ignore */ }
           }
           return;
         }
         setLocalRefreshStatus(`桥：请求失败（${base} · 未启动/防火墙/CORS）`, "bad");
         if (fallbackPublished) {
-          toast(`连不上主机桥，改读已发布 JSON…`, true, 7200);
-          try { await refreshData({ quiet: true }); } catch (_) { /* ignore */ }
+          if (!state.raw) {
+            toast(`连不上主机桥，改读已发布 JSON…`, true, 7200);
+            try { await refreshData({ quiet: true }); } catch (_) { /* ignore */ }
+          } else if (autoBoot) {
+            showDataHint("发布档缺上一周期；同网段点「查询」可补拉环比基数");
+          }
           return;
         }
-        toast(`无法连接主机拉数桥：${err.message}`, true, 5600);
+        if (!autoBoot) toast(`无法连接主机拉数桥：${err.message}`, true, 5600);
         setLocalRefreshPanelOpen(true);
       } finally {
         if (runBtn) runBtn.disabled = false;
         if (queryBtn) queryBtn.disabled = false;
       }
+    }
+
+    /**
+     * Default open: show published JSON first, then auto-bridge MoM-extended
+     * fetch when previous period is missing from that archive.
+     * KPI/charts still filter by the date pickers (display range).
+     */
+    async function bootLoadWithPrevPeriod() {
+      const displayStart = ($("startDate") && $("startDate").value) || "";
+      const displayEnd = ($("endDate") && $("endDate").value) || "";
+      if (!isFileProtocol()) {
+        try {
+          await refreshData({ quiet: true });
+        } catch (_) { /* fallthrough to bridge */ }
+      }
+      const needPrev = !state.raw || prevPeriodMissingFromRaw(state.raw, displayStart, displayEnd);
+      if (!needPrev) return;
+      // 发布档（或空）缺上一周期 → 与「查询」同口径：桥拉 prevStart～displayEnd
+      await runLocalRefreshBridge({
+        fallbackPublished: !isFileProtocol(),
+        autoBoot: true,
+      });
     }
 
     function wireLocalRefreshBridge() {
@@ -1722,12 +1780,14 @@
       }
 
       const boot = async () => {
-        // 展现默认当月1号～今天；底层仍加载近两月归档（bi-data.json）
+        // 展现默认当月1号～今天；若发布档缺上一周期则自动桥拉 prevStart～today
         defaultMonthRange();
         applyProtocolHints();
         await loadPublishedBridgeConfig();
         if (isFileProtocol()) {
-          // Try host bridge cache first; only then show「查询」引导
+          // file://：优先 POST 扩展区间（含上期）；失败再读桥缓存；再不行才引导查询
+          await bootLoadWithPrevPeriod();
+          if (state.raw) return;
           try {
             await tryLoadFromBridge("已从主机桥载入");
             return;
@@ -1737,7 +1797,7 @@
           toast(FILE_BLOCK_HINT, true, 5600);
           return;
         }
-        await refreshData();
+        await bootLoadWithPrevPeriod();
       };
       if (window.Chart) boot();
       else {
