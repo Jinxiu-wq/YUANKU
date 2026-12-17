@@ -208,6 +208,12 @@
 
     <section class="filters" aria-label="筛选条">
       <div class="field">
+        <label for="dataMonth">数据月份</label>
+        <select id="dataMonth">
+          <option value="">默认</option>
+        </select>
+      </div>
+      <div class="field">
         <label for="startDate">开始日期</label>
         <input type="date" id="startDate" />
       </div>
@@ -254,6 +260,7 @@
 
     <div class="status-bar">
       <span class="pill" id="sourcePill">数据源：—</span>
+      <span class="pill" id="monthPill">月份：默认</span>
       <span class="pill" id="rangePill">区间：—</span>
       <span class="pill" id="metaPill">生成：—</span>
       <span class="pill warn" id="hintPill">读 ./data/bi-data.json</span>
@@ -269,7 +276,7 @@
             <button type="button" class="primary" id="localRefreshRunBtn">向主机拉数</button>
           </span>
         </h2>
-        <p class="local-refresh-lead">同公司局域网：浏览器把日期区间 POST 到<strong>业主机</strong>桥（非同事自己的 127.0.0.1）。默认<strong>免口令</strong>——同事只需点「查询」。Key 只在业主机 secrets\api.key。发布的 <code>data/bridge-config.json</code> 只含主机 IP+端口，<strong>不含</strong>口令/Key。若机主在桥配置里设了 token，再在此选填口令（非 API Key，仅存 localStorage）。</p>
+        <p class="local-refresh-lead">同公司局域网：浏览器把日期区间 POST 到<strong>业主机</strong>桥（非同事自己的 127.0.0.1）。默认<strong>免口令</strong>——同事只需点「查询」。Chrome 会询问<strong>本地网络访问</strong>（不是「通知」）——请点允许，否则会静默回退到已发布 JSON。Key 只在业主机 secrets\api.key。发布的 <code>data/bridge-config.json</code> 只含主机 IP+端口，<strong>不含</strong>口令/Key。若机主在桥配置里设了 token，再在此选填口令（非 API Key，仅存 localStorage）。</p>
         <div class="local-refresh-fields">
           <div class="field">
             <label for="localRefreshHost">业主机 IP</label>
@@ -379,7 +386,10 @@
       chart: null,
       loadMode: "none",
       rows: [],
+      selectedMonth: "",
+      monthsList: [],
       dataFileLabel: "bi-data.json",
+      usedFallback: false,
       langScope: "four", // four | all | custom
       selectedLangs: new Set(DEFAULT_CHECKED_LANGS),
     };
@@ -421,7 +431,7 @@
 
     async function tryLoadFromBridge(okMsg) {
       const base = localRefreshBaseUrl();
-      const jr = await fetch(`${base}/bi-data.json?t=${Date.now()}`, {
+      const jr = await bridgeFetch(`${base}/bi-data.json?t=${Date.now()}`, {
         cache: "no-store",
         headers: localRefreshHeaders(false),
       });
@@ -434,12 +444,34 @@
     }
 
     function toast(msg, warn = false, ms = 4200) {
+      if (msg == null || msg === "") return;
       const el = $("toast");
       el.textContent = msg;
       el.classList.toggle("warn", !!warn);
       el.classList.add("show");
       clearTimeout(toast._t);
       toast._t = setTimeout(() => el.classList.remove("show"), ms);
+    }
+
+    /** Chrome 142+ Local Network Access: public https → LAN http needs user Allow. */
+    const LNA_HELP =
+      "Chrome 拦截了局域网桥：请点地址栏旁「允许」本地网络/专用网络访问（不是「通知」），再点一次「查询」。若曾拒绝：锁图标→网站设置→本地网络访问→允许。";
+
+    function isLocalNetworkAccessDenied(err) {
+      const m = String((err && err.message) || err || "");
+      // Chromium: "Permission was denied for this request to access the `local` address space."
+      // fetch() surface is usually TypeError: Failed to fetch (preflight never completes).
+      return /Failed to fetch|NetworkError|Load failed|address space|local.?network|Private Network|Permission was denied/i.test(m);
+    }
+
+    /** fetch to owner LAN bridge; annotate targetAddressSpace when supported (LNA / mixed-content). */
+    function bridgeFetch(url, init = {}) {
+      const opts = { ...init };
+      try {
+        // Chromium Local Network Access: declare destination address space for private IP / .local
+        if (opts.targetAddressSpace == null) opts.targetAddressSpace = "local";
+      } catch (_) { /* older browsers ignore unknown fields */ }
+      return fetch(url, opts);
     }
 
     function applyProtocolHints() {
@@ -466,6 +498,43 @@
       if (!s) return "未知错误";
       if (s.length <= maxLen) return s;
       return "…" + s.slice(s.length - maxLen);
+    }
+
+    function populateMonthSelect(months) {
+      const sel = $("dataMonth");
+      const keep = state.selectedMonth;
+      sel.innerHTML = `<option value="">默认</option>`;
+      const list = Array.isArray(months) ? months.filter((m) => /^\d{4}-\d{2}$/.test(String(m))) : [];
+      state.monthsList = list;
+      for (const m of list) {
+        const opt = document.createElement("option");
+        opt.value = m;
+        opt.textContent = m;
+        sel.appendChild(opt);
+      }
+      if (keep && list.includes(keep)) sel.value = keep;
+      else if (!keep && list.length) {
+        // 有 months.json 时默认选最近一个月（列表按写入顺序，取最后一项）
+        const latest = list[list.length - 1];
+        sel.value = latest;
+        state.selectedMonth = latest;
+      } else {
+        sel.value = "";
+        state.selectedMonth = "";
+      }
+    }
+
+    async function loadMonthsList() {
+      if (isFileProtocol()) {
+        populateMonthSelect([]);
+        return;
+      }
+      try {
+        const months = await fetchJson(`./data/months.json?t=${Date.now()}`);
+        populateMonthSelect(months);
+      } catch (_) {
+        populateMonthSelect([]);
+      }
     }
 
     function applyLoadedPayload(data, mode, okMsg) {
@@ -764,31 +833,8 @@
         });
       };
 
-      if (scope === "all") {
-        // Display every lang present in loaded JSON (byLang), not hard-coded four.
-        if (presentIds.size) {
-          const ordered = [...presentIds].map(Number).sort((a, b) => {
-            const ai = LANG_META.findIndex((x) => x.id === a);
-            const bi = LANG_META.findIndex((x) => x.id === b);
-            if (ai >= 0 || bi >= 0) {
-              if (ai < 0) return 1;
-              if (bi < 0) return -1;
-              return ai - bi;
-            }
-            return a - b;
-          });
-          for (const id of ordered) pushId(id);
-        } else {
-          // No byLang keys yet — fall back to catalog selection / defaults
-          for (const name of selected) {
-            const id = langIdForName(name);
-            if (id != null) pushId(id, name);
-          }
-        }
-        return out;
-      }
-
-      // four / custom: honor checkboxes (map name→id via catalog)
+      // Always honor top-bar checkboxes so trend legend tracks selection in real time.
+      // "all" = every available lang checked; unchecking any moves scope to custom.
       for (const name of listAvailableLangNames()) {
         if (!selected.has(name)) continue;
         const id = langIdForName(name);
@@ -796,12 +842,18 @@
       }
       // Names only in data rows (not in catalog)
       for (const name of selected) {
-        if (seen.size && [...seen].some((id) => langNameForId(id) === name)) continue;
+        if ([...seen].some((id) => langNameForId(id) === name)) continue;
         const id = langIdForName(name);
         if (id != null) pushId(id, name);
       }
+      // Legacy fallback: four-mode with empty selection still shows default four
       if (!out.length && scope === "four") {
         for (const m of LANG_META) pushId(m.id, m.name);
+      }
+      // all-mode with empty selection but data present: show loaded langs once (boot race)
+      if (!out.length && scope === "all" && presentIds.size) {
+        const ordered = [...presentIds].map(Number).sort((a, b) => a - b);
+        for (const id of ordered) pushId(id);
       }
       return out;
     }
@@ -980,11 +1032,20 @@
         ? `${filtered.groupType === "day" ? "按日" : "按月"} · ${filtered.series.length} 点`
         : "当前区间无序列";
 
+      const nextLegendKey = datasets.map((d) => d.label).join("\0");
       if (state.chart) {
-        state.chart.data.labels = labels;
-        state.chart.data.datasets = datasets;
-        state.chart.update();
-        return;
+        const prevLegendKey = (state.chart.data.datasets || []).map((d) => d.label).join("\0");
+        // Dataset set changed (语种勾选) → recreate so Chart.js legend refreshes with selection
+        if (prevLegendKey !== nextLegendKey) {
+          state.chart.destroy();
+          state.chart = null;
+        } else {
+          state.chart.data.labels = labels;
+          state.chart.data.datasets = datasets;
+          state.chart.update();
+          refreshTrendLegendTools();
+          return;
+        }
       }
       state.chart = new Chart(canvas, {
         type: "line",
@@ -994,7 +1055,18 @@
           maintainAspectRatio: false,
           interaction: { mode: "index", intersect: false },
           plugins: {
-            legend: { labels: { color: "#8aa8a6", boxWidth: 12, usePointStyle: true } },
+            legend: {
+              labels: { color: "#8aa8a6", boxWidth: 12, usePointStyle: true },
+              onClick(_e, legendItem) {
+                const name = legendItem?.text;
+                if (!name) return;
+                if (state.selectedLangs.has(name)) state.selectedLangs.delete(name);
+                else state.selectedLangs.add(name);
+                detectLangModeFromSelection();
+                syncLangChecksUI();
+                if (state.raw) renderAll();
+              },
+            },
             tooltip: {
               backgroundColor: "#0d2a32",
               titleColor: "#e7f4f2",
@@ -1017,6 +1089,7 @@
           animation: { duration: 650, easing: "easeOutQuart" },
         },
       });
+      refreshTrendLegendTools();
     }
 
     function isDefaultLang(name) {
@@ -1204,6 +1277,13 @@
       const src = raw.source || state.loadMode;
       $("sourcePill").textContent = `数据源：${src}`;
       $("sourcePill").className = "pill " + (src === "sample" ? "warn" : "ok");
+      const monthLabel = state.selectedMonth
+        ? (state.usedFallback
+          ? `${state.selectedMonth}（缺月文件 → ${state.dataFileLabel}）`
+          : state.selectedMonth)
+        : "默认";
+      $("monthPill").textContent = `月份：${monthLabel}`;
+      $("monthPill").className = "pill " + (state.usedFallback ? "warn" : "ok");
       $("rangePill").textContent = `区间：${filtered.start} ~ ${filtered.end}`;
       $("metaPill").textContent = `生成：${raw.generatedAt}（${raw.timezone || "Asia/Shanghai"}）`;
       let hint = `./data/${state.dataFileLabel}`;
@@ -1224,6 +1304,7 @@
       renderKpis(state.filtered);
       renderBars(state.filtered);
       renderChart(state.filtered);
+      refreshTrendLegendTools();
     }
 
     async function fetchJson(url) {
@@ -1233,12 +1314,27 @@
     }
 
     async function loadPrimaryBiData(bust) {
+      state.usedFallback = false;
+      const month = state.selectedMonth;
+      if (month) {
+        const monthFile = `bi-data-${month}.json`;
+        try {
+          const data = await fetchJson(`./data/${monthFile}?${bust}`);
+          state.dataFileLabel = monthFile;
+          return data;
+        } catch (_) {
+          const data = await fetchJson(`./data/bi-data.json?${bust}`);
+          state.dataFileLabel = "bi-data.json";
+          state.usedFallback = true;
+          return data;
+        }
+      }
       const data = await fetchJson(`./data/bi-data.json?${bust}`);
       state.dataFileLabel = "bi-data.json";
       return data;
     }
 
-    async function refreshData({ preferSample = false } = {}) {
+    async function refreshData({ preferSample = false, quiet = false } = {}) {
       const bust = `t=${Date.now()}`;
       // file://：不读 ./data；优先从桥 GET，否则引导「查询」/主机高级（无需另开本机 http）
       if (isFileProtocol() && !preferSample) {
@@ -1247,26 +1343,32 @@
           return;
         } catch (_) { /* bridge offline or empty */ }
         if (state.raw && state.loadMode === "bridge") {
-          toast("file:// 下请点「查询」或「主机高级→向本机拉数」；当前仍显示桥内已载入数据", false, 4800);
+          if (!quiet) toast("file:// 下请点「查询」或「主机高级→向本机拉数」；当前仍显示桥内已载入数据", false, 4800);
           renderAll();
           return;
         }
         state.loadMode = "blocked";
         showDataHint(FILE_BLOCK_HINT);
-        toast(FILE_BLOCK_HINT, true, 5600);
+        if (!quiet) toast(FILE_BLOCK_HINT, true, 5600);
         return;
       }
       try {
         if (!preferSample) {
           try {
             const data = await loadPrimaryBiData(bust);
-            applyLoadedPayload(data, "file", `已查询：data/${state.dataFileLabel}`);
+            const msg = quiet
+              ? null
+              : (state.usedFallback
+                ? `未找到 bi-data-${state.selectedMonth}.json，已回退 bi-data.json`
+                : `已查询：data/${state.dataFileLabel}`);
+            applyLoadedPayload(data, "file", msg);
             return;
           } catch (_) { /* fallthrough */ }
         }
         try {
           const sample = await fetchJson(`./data/sample-bi-data.json?${bust}`);
           state.dataFileLabel = "sample-bi-data.json";
+          state.usedFallback = false;
           applyLoadedPayload(
             sample,
             preferSample ? "sample" : "missing",
@@ -1396,7 +1498,7 @@
       const base = localRefreshBaseUrl();
       setLocalRefreshStatus(`桥：检测 ${base} …`, "warn");
       try {
-        const res = await fetch(`${base}/health`, {
+        const res = await bridgeFetch(`${base}/health`, {
           method: "GET",
           cache: "no-store",
           headers: localRefreshHeaders(false),
@@ -1413,6 +1515,13 @@
         toast("主机拉数桥已连通（API Key 仍只在业主机）");
         return true;
       } catch (err) {
+        if (isLocalNetworkAccessDenied(err)) {
+          setLocalRefreshStatus("桥：Chrome 未允许本地网络访问", "bad");
+          showDataHint(LNA_HELP);
+          toast(LNA_HELP, true, 14000);
+          setLocalRefreshPanelOpen(true);
+          return false;
+        }
         setLocalRefreshStatus(`桥：连不上 ${base}（未启动/防火墙/非同网段）`, "bad");
         toast("连不上业主机桥。确认同公司局域网、主机 IP、防火墙已开端口 8766、桥已启动。", true, 6400);
         return false;
@@ -1457,7 +1566,7 @@
       if (runBtn) runBtn.disabled = true;
       if (queryBtn) queryBtn.disabled = true;
       try {
-        const res = await fetch(`${base}/refresh`, {
+        const res = await bridgeFetch(`${base}/refresh`, {
           method: "POST",
           cache: "no-store",
           headers: localRefreshHeaders(true),
@@ -1468,8 +1577,8 @@
           const err = shortenBridgeError((data && (data.detail || data.error)) || `HTTP ${res.status}`);
           setLocalRefreshStatus(`桥：失败 · ${err}`, "bad");
           if (fallbackPublished) {
-            toast(`主机桥失败（${err}），改读已发布 JSON…`, true, 4800);
-            await refreshData();
+            toast(`主机桥失败（${err}），已临时显示发布档；修好桥后再查`, true, 7200);
+            await refreshData({ quiet: true });
             return;
           }
           toast(`主机拉数失败：${err}`, true, 7200);
@@ -1477,7 +1586,7 @@
           return;
         }
         const doneHint = `桥：完成 · ${data.start || start}→${data.end || end} · ${data.mode || mode}`;
-        const okMsg = `主机拉数完成 ${start}~${end}（Key 未进网页）`;
+        const okMsg = `已拉取 ${start}~${end}，鉴权仅在本机`;
         // Prefer bi embedded in POST /refresh body
         const embedded = extractBridgeBi(data);
         if (embedded) {
@@ -1491,7 +1600,7 @@
           setLocalRefreshStatus(doneHint, "ok");
         } catch (loadErr) {
           if (fallbackPublished) {
-            await refreshData();
+            await refreshData({ quiet: true });
             setLocalRefreshStatus(`桥：拉数完成 · 已回退 ./data`, "ok");
             toast("主机拉数完成；响应无 bi，已回退已发布 JSON（请更新桥）", false, 4800);
           } else {
@@ -1501,10 +1610,22 @@
           }
         }
       } catch (err) {
+        const lna = isLocalNetworkAccessDenied(err);
+        if (lna) {
+          setLocalRefreshStatus("桥：Chrome 未允许本地网络访问（非桥宕机）", "bad");
+          showDataHint(LNA_HELP);
+          setLocalRefreshPanelOpen(true);
+          toast(LNA_HELP, true, 16000);
+          // Still show published archive so page is not blank — but do NOT overwrite LNA toast.
+          if (fallbackPublished) {
+            try { await refreshData({ quiet: true }); } catch (_) { /* ignore */ }
+          }
+          return;
+        }
         setLocalRefreshStatus(`桥：请求失败（${base} · 未启动/防火墙/CORS）`, "bad");
         if (fallbackPublished) {
-          toast(`连不上主机桥，改读已发布 JSON…`, true, 4800);
-          try { await refreshData(); } catch (_) { /* ignore */ }
+          toast(`连不上主机桥，改读已发布 JSON…`, true, 7200);
+          try { await refreshData({ quiet: true }); } catch (_) { /* ignore */ }
           return;
         }
         toast(`无法连接主机拉数桥：${err.message}`, true, 5600);
@@ -1555,6 +1676,11 @@
       $("startDate").addEventListener("change", () => { setPresetActive(""); renderAll(); });
       $("endDate").addEventListener("change", () => { setPresetActive(""); renderAll(); });
       $("groupType").addEventListener("change", renderAll);
+      $("dataMonth").addEventListener("change", () => {
+        // 月份下拉仅加载已发布归档 JSON（可选）；「查询」仍按日期选择器自由区间走主机桥
+        state.selectedMonth = $("dataMonth").value || "";
+        refreshData();
+      });
       $("resetBtn").addEventListener("click", () => {
         defaultMonthRange();
         setLangMode("four");
@@ -1604,6 +1730,7 @@
           toast(FILE_BLOCK_HINT, true, 5600);
           return;
         }
+        await loadMonthsList();
         await refreshData();
       };
       if (window.Chart) boot();
