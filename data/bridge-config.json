@@ -1,9 +1,11 @@
 {
-  "host": "127.0.0.1",
+  "localHost": "127.0.0.1",
+  "ownerHost": "192.168.105.115",
+  "host": "192.168.105.115",
   "port": 8766,
   "notes": [
-    "Default path: each colleague runs their own local bridge (127.0.0.1) with secrets\\\\api.key.",
-    "Dashboard does not auto-fill a LAN owner IP from this file.",
-    "Optional LAN share: set host to owner LAN IP and bind 0.0.0.0 on the owner PC. Never publish token/api.key."
+    "Two colleague paths: (A) localHost 127.0.0.1 + own secrets\\\\api.key; (B) ownerHost LAN bridge, no Key on colleague PC.",
+    "host mirrors ownerHost for older readers. Dashboard chips: 本机桥 / 机主桥.",
+    "Owner PC: bindHost 0.0.0.0:8766 online. Never publish token/api.key."
   ]
 }
