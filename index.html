@@ -562,7 +562,7 @@
           for (const p of list) {
             rows.push({
               lang: name,
-              langId: langId != null ? Number(langId) : (LANG_META.find((m) => m.name === name)?.id ?? null),
+              langId: langId != null ? Number(langId) : (langIdForName(name) ?? null),
               sourceId: String(p.sourceId ?? p.source_id ?? p.id ?? ""),
               productId: String(p.productId ?? p.product_id ?? p.item_sku ?? ""),
               period: extractProductPeriod(p),
@@ -575,9 +575,9 @@
           for (const p of block.products || []) {
             rows.push({
               lang: name,
-              langId: Number(block.langId ?? block.lang_id),
-              sourceId: String(p.sourceId ?? ""),
-              productId: String(p.productId ?? ""),
+              langId: Number(block.langId ?? block.lang_id) || langIdForName(name) || null,
+              sourceId: String(p.sourceId ?? p.source_id ?? p.id ?? ""),
+              productId: String(p.productId ?? p.product_id ?? p.item_sku ?? ""),
               period: extractProductPeriod(p),
             });
           }
@@ -776,29 +776,27 @@
       return { total, spark };
     }
 
-    /** 周期环比：当前区间（已选语种）总量 vs 上一等长紧挨区间总量。 */
-    function computePeriodOverPeriod(daySeries, start, end, langIds) {
-      const prevRange = prevPeriodRange(start, end);
-      if (!prevRange || !start || !end) {
-        return { pct: null, last: null, prev: null, spark: [], lastPeriod: null, prevPeriod: null };
-      }
-      const cur = sumSeriesInRange(daySeries, start, end, langIds);
-      const prv = sumSeriesInRange(daySeries, prevRange.start, prevRange.end, langIds);
-      const pct = prv.total === 0 ? null : ((cur.total - prv.total) / prv.total) * 100;
-      return {
-        pct,
-        last: cur.total,
-        prev: prv.total,
-        spark: cur.spark,
-        lastPeriod: `${start} ~ ${end}`,
-        prevPeriod: `${prevRange.start} ~ ${prevRange.end}`,
-      };
+    /** Product key for cross-lang / cross-day dedupe (prefer item_sku / productId). */
+    function productDedupeKey(row) {
+      const sku = String(row?.productId || "").trim();
+      if (sku) return sku;
+      const sid = String(row?.sourceId || "").trim();
+      return sid || "";
     }
 
     /** True when every day-series row with data falls inside [start,end] (empty trailing days ignored). */
     function filterCoversAllSeriesData(raw, start, end) {
       const days = raw?.series?.day || [];
-      if (!days.length) return true;
+      if (!days.length) {
+        // No day series: fall back to query.reptile_time coverage when present
+        const q = raw?.query?.reptile_time;
+        if (Array.isArray(q) && q.length >= 2) {
+          const qs = String(q[0] || "").slice(0, 10);
+          const qe = String(q[1] || "").slice(0, 10);
+          return !!(qs && qe && start <= qs && end >= qe);
+        }
+        return true;
+      }
       let any = false;
       for (const row of days) {
         const day = String(row.period || "").slice(0, 10);
@@ -813,62 +811,143 @@
       return any;
     }
 
+    function rowMatchesActiveLang(row, idSet, nameSet) {
+      if (!idSet.size && !nameSet.size) return true;
+      if (row.langId != null && idSet.has(String(row.langId))) return true;
+      if (row.lang && nameSet.has(row.lang)) return true;
+      return false;
+    }
+
+    function rowInDateFilter(row, start, end) {
+      if (!row?.period) return null; // unknown
+      const p = String(row.period);
+      const gt = p.length >= 10 ? "day" : "month";
+      return inRange(p, start, end, gt);
+    }
+
     /**
-     * 产品总数：按当前日期 + 语种筛选后跨语种去重。
-     * 有明细 ID 时按 ID 去重；否则用与语种对比同源的筛选合计（无法跨语种去重时如实标注）。
+     * Distinct product count for [start,end] × active langs.
+     * Uses productId (fallback sourceId); dated rows filter by period; undated rows only when
+     * the current filter already covers the whole loaded pull (cannot subdivide by day).
      */
-    function computeFilteredProductUnique(raw, start, end, active, seriesSum) {
+    function uniqueProductsForFilter(raw, start, end, active) {
       const idSet = new Set((active || []).map((m) => String(m.id)));
       const nameSet = new Set((active || []).map((m) => m.name));
-      const rows = (raw.rows || []).filter((r) => {
-        if (idSet.size) {
-          if (r.langId != null && !idSet.has(String(r.langId))) return false;
-          if (r.lang && nameSet.size && !nameSet.has(r.lang)) return false;
-        }
-        if (r.period) {
-          const p = String(r.period);
-          const gt = p.length >= 10 ? "day" : "month";
-          if (!inRange(p, start, end, gt)) return false;
-        }
-        return true;
-      });
-      const withIds = rows.filter((r) => r.productId);
-      if (withIds.length) {
-        const anyPeriod = withIds.some((r) => r.period);
-        if (anyPeriod) {
-          return {
-            value: new Set(withIds.map((r) => r.productId)).size,
-            hint: "筛选后跨语种去重",
-            fromRows: true,
-          };
-        }
-        // 明细无日期：仅当筛选区间已覆盖全部有数据的按日点时，语种筛选后的去重才可信
-        if (filterCoversAllSeriesData(raw, start, end)) {
-          return {
-            value: new Set(withIds.map((r) => r.productId)).size,
-            hint: "筛选语种跨语种去重",
-            fromRows: true,
-          };
-        }
+      const rows = (raw.rows || []).filter((r) => rowMatchesActiveLang(r, idSet, nameSet));
+      const keyed = rows.filter((r) => productDedupeKey(r));
+      if (!keyed.length) {
+        return { value: null, dated: false, covered: false, count: 0 };
+      }
+      const dated = keyed.filter((r) => r.period);
+      if (dated.length) {
+        // Prefer dated rows for cross-day filter; undated siblings ignored when any dated exist
+        const inWin = dated.filter((r) => rowInDateFilter(r, start, end));
+        const set = new Set(inWin.map((r) => productDedupeKey(r)));
+        return { value: set.size, dated: true, covered: true, count: keyed.length };
+      }
+      // 明细无逐日 period：仅当筛选已覆盖整份已载入有数据区间时，跨语种去重才等于「跨日」口径
+      if (filterCoversAllSeriesData(raw, start, end)) {
+        const set = new Set(keyed.map((r) => productDedupeKey(r)));
+        return { value: set.size, dated: false, covered: true, count: keyed.length };
+      }
+      return { value: null, dated: false, covered: false, count: keyed.length };
+    }
+
+    /** Daily spark of distinct productIds (needs dated rows); else empty. */
+    function productUniqueSpark(raw, start, end, active) {
+      const idSet = new Set((active || []).map((m) => String(m.id)));
+      const nameSet = new Set((active || []).map((m) => m.name));
+      const dated = (raw.rows || []).filter(
+        (r) => productDedupeKey(r) && r.period && String(r.period).length >= 10 && rowMatchesActiveLang(r, idSet, nameSet)
+      );
+      if (!dated.length) return [];
+      const byDay = new Map();
+      for (const r of dated) {
+        const day = String(r.period).slice(0, 10);
+        if (day < start || day > end) continue;
+        if (!byDay.has(day)) byDay.set(day, new Set());
+        byDay.get(day).add(productDedupeKey(r));
+      }
+      return [...byDay.keys()].sort().map((d) => byDay.get(d).size);
+    }
+
+    /**
+     * 产品总数：当前筛选下按商品明细跨语种、跨日去重。
+     * 无明细 ID 时：仅在「筛选覆盖整份拉数 + 勾选数据内全部语种」可用 totals 去重值；否则为 —（不再用入库合计冒充）。
+     */
+    function computeFilteredProductUnique(raw, start, end, active) {
+      const fromRows = uniqueProductsForFilter(raw, start, end, active);
+      if (fromRows.value != null) {
+        return {
+          value: fromRows.value,
+          hint: "跨语种/跨日去重",
+          fromRows: true,
+          dated: fromRows.dated,
+        };
+      }
+      if (fromRows.count > 0 && !fromRows.covered) {
+        return {
+          value: null,
+          hint: "明细无逐日日期，请按完整拉数区间筛选",
+          fromRows: false,
+          dated: false,
+        };
       }
 
-      // 无明细时：若筛选已覆盖全部有数据日且勾选了数据中全部语种，可用 totals 跨语种去重
+      const idSet = new Set((active || []).map((m) => String(m.id)));
       const presentIds = listLangIdsInData(raw);
       const selectedAllPresent = presentIds.size > 0 && [...presentIds].every((id) => idSet.has(String(id)));
       const fromTotals = Number(raw.totals?.productUniqueCount ?? raw.totals?.rawCrossDedupUnique) || 0;
       if (filterCoversAllSeriesData(raw, start, end) && selectedAllPresent && fromTotals > 0) {
-        return { value: fromTotals, hint: "跨语种去重", fromRows: false };
+        return { value: fromTotals, hint: "跨语种/跨日去重", fromRows: false, dated: false };
       }
+      return {
+        value: null,
+        hint: "需 products 明细（Mode both）",
+        fromRows: false,
+        dated: false,
+      };
+    }
 
-      // 否则与下方语种对比同源（筛选后 byLang 合计）；子集无法跨语种去重
-      if (seriesSum != null) {
+    /**
+     * 周期环比：优先「去重产品数」环比（明细带 period 且上期/本期均可算）；
+     * 否则回退已选语种入库量环比（副说明标注口径）。
+     */
+    function computePeriodOverPeriod(daySeries, start, end, langIds, raw, active) {
+      const prevRange = prevPeriodRange(start, end);
+      if (!prevRange || !start || !end) {
         return {
-          value: seriesSum,
-          hint: "筛选后入库合计（无明细去重）",
-          fromRows: false,
+          pct: null, last: null, prev: null, spark: [],
+          lastPeriod: null, prevPeriod: null, metric: null,
         };
       }
-      return { value: null, hint: "跨语种去重", fromRows: false };
+      const curU = uniqueProductsForFilter(raw, start, end, active);
+      const prvU = uniqueProductsForFilter(raw, prevRange.start, prevRange.end, active);
+      const canProductMom = !!(curU.dated && prvU.dated && curU.covered && prvU.covered);
+      if (canProductMom) {
+        const pct = prvU.value === 0 ? null : ((curU.value - prvU.value) / prvU.value) * 100;
+        return {
+          pct,
+          last: curU.value,
+          prev: prvU.value,
+          spark: productUniqueSpark(raw, start, end, active),
+          lastPeriod: `${start} ~ ${end}`,
+          prevPeriod: `${prevRange.start} ~ ${prevRange.end}`,
+          metric: "productUnique",
+        };
+      }
+      const cur = sumSeriesInRange(daySeries, start, end, langIds);
+      const prv = sumSeriesInRange(daySeries, prevRange.start, prevRange.end, langIds);
+      const pct = prv.total === 0 ? null : ((cur.total - prv.total) / prv.total) * 100;
+      return {
+        pct,
+        last: cur.total,
+        prev: prv.total,
+        spark: cur.spark,
+        lastPeriod: `${start} ~ ${end}`,
+        prevPeriod: `${prevRange.start} ~ ${prevRange.end}`,
+        metric: "volume",
+      };
     }
 
     function sparkSvg(values, color = "#2bb7a9") {
@@ -1015,16 +1094,18 @@
       }
       const langsWithData = langs.filter((l) => l.count > 0).length;
 
-      // 周期环比需完整按日序列（含上一周期），并按当前勾选语种合计
+      // 周期环比：优先去重产品数；否则已选语种入库量（见 dod.metric）
       const allDaySeries = (raw.series.day || []).length
         ? raw.series.day
         : (groupType === "day" ? series : []);
       const daySeries = (allDaySeries || []).filter((r) => inRange(r.period, start, end, "day"));
       const activeLangIds = active.map((m) => m.id);
-      const dod = computePeriodOverPeriod(allDaySeries, start, end, activeLangIds);
+      const dod = computePeriodOverPeriod(allDaySeries, start, end, activeLangIds, raw, active);
 
-      // 产品总数：与日期/语种筛选同源（优先明细去重，否则筛选后 series 合计）
-      const productInfo = computeFilteredProductUnique(raw, start, end, active, sum);
+      // 产品总数：筛选下跨语种/跨日去重（明细 productId；无明细不冒充）
+      const productInfo = computeFilteredProductUnique(raw, start, end, active);
+      const uniqueSpark = productUniqueSpark(raw, start, end, active);
+      const productSpark = uniqueSpark.length ? uniqueSpark : dod.spark;
 
       return {
         start, end, groupType, langs, sum, series, daySeries,
@@ -1032,6 +1113,7 @@
         langCountConfigured: raw.totals.langCountConfigured || CONFIGURED_LANG_COUNT,
         productUnique: productInfo.value,
         productHint: productInfo.hint,
+        productSpark,
         dod,
         langHint: langSumHint({ langs }),
         placeholder: usedFallbackMonth || series.some((s) => s.placeholder) || (!(raw.series.day || []).length),
@@ -1044,8 +1126,9 @@
       let pctText = "—";
       let dodHint = "需按日 series 覆盖当前与上一周期";
       const fmtN = (n) => Number(n || 0).toLocaleString("zh-CN");
+      const metricLabel = dod.metric === "productUnique" ? "去重产品" : "入库量";
       if (dod.prevPeriod && dod.lastPeriod) {
-        dodHint = `${dod.prevPeriod} (${fmtN(dod.prev)}) → ${dod.lastPeriod} (${fmtN(dod.last)})`;
+        dodHint = `${metricLabel} ${dod.prevPeriod} (${fmtN(dod.prev)}) → ${dod.lastPeriod} (${fmtN(dod.last)})`;
       }
       if (dod.pct != null) {
         pctCls = dod.pct > 0 ? "up" : dod.pct < 0 ? "down" : "flat";
@@ -1055,16 +1138,17 @@
         dodHint = `${dod.prevPeriod} 为 0，无法算环比；当前 ${dod.lastPeriod} (${fmtN(dod.last)})`;
       }
       const productVal = filtered.productUnique == null ? "—" : Number(filtered.productUnique).toLocaleString("zh-CN");
-      // 语种总数：当前勾选语种在筛选区间内 count 不去重之和（与语种对比同源）
+      // 语种总数：筛选区间内各语种入库 count 合计（不去重；与语种对比同源）
       const langTotal = filtered.sum;
       const hint = filtered.langHint || langSumHint(filtered);
-      const productHint = filtered.productHint || "跨语种去重";
+      const productHint = filtered.productHint || "跨语种/跨日去重";
+      const spark = filtered.productSpark || dod.spark || [];
 
       $("kpis").innerHTML = `
         <article class="kpi">
           <div class="label">产品总数</div>
           <div class="value">${productVal}</div>
-          ${sparkSvg(filtered.dod.spark, "#2bb7a9")}
+          ${sparkSvg(spark, "#2bb7a9")}
           <div class="hint">${productHint}</div>
         </article>
         <article class="kpi">
@@ -1075,7 +1159,7 @@
         <article class="kpi">
           <div class="label">周期环比</div>
           <div class="value delta ${pctCls}">${pctText}</div>
-          ${sparkSvg(filtered.dod.spark, pctCls === "down" ? "#e07a6a" : pctCls === "up" ? "#5dce8e" : "#8aa8a6")}
+          ${sparkSvg(dod.spark, pctCls === "down" ? "#e07a6a" : pctCls === "up" ? "#5dce8e" : "#8aa8a6")}
           <div class="hint">${dodHint}</div>
         </article>
       `;
