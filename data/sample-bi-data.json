@@ -51,7 +51,7 @@
     "rawNoCrossDedupSum": 499,
     "rawCrossDedupUnique": 478,
     "langCountSum": 499,
-    "note": "产品总数=跨语种去重；语种总数=四语种不去重合计（英+繁+泰+韩 count 之和）"
+    "note": "产品总数=products.byLang 按 productId 跨语种/跨日去重；语种总数=筛选语种入库 count 合计（不去重）"
   },
   "series": {
     "day": [
