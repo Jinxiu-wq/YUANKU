@@ -247,9 +247,11 @@
         </select>
       </div>
       <div class="preset-row" style="margin-left:auto">
+        <button type="button" class="chip active" id="bridgeProfileLocal" title="本机 Key + 127.0.0.1 桥自拉">本机桥</button>
+        <button type="button" class="chip" id="bridgeProfileOwner" title="不配 Key：走机主 LAN 桥（需机主在线 + Chrome 允许本地网络）">机主桥</button>
         <button type="button" class="ghost" id="resetBtn">重置</button>
-        <button type="button" class="primary" id="queryBtn" title="向本机拉数桥提交日期区间与语种（Mode both，含产品明细）">查询</button>
-        <button type="button" class="ghost" id="localRefreshToggleBtn" title="可选：改本机/局域网 IP、端口、Mode；桥口令仅当启用了 token">拉数高级</button>
+        <button type="button" class="primary" id="queryBtn" title="向当前所选桥提交日期区间与语种（Mode both）">查询</button>
+        <button type="button" class="ghost" id="localRefreshToggleBtn" title="改主机/端口/Mode；桥口令仅当启用了 token">拉数高级</button>
       </div>
     </section>
 
@@ -257,24 +259,24 @@
       <span class="pill" id="sourcePill">数据源：—</span>
       <span class="pill" id="rangePill">区间：—</span>
       <span class="pill" id="metaPill">生成：—</span>
-      <span class="pill warn" id="hintPill">优先本机桥拉数</span>
+      <span class="pill warn" id="hintPill">选本机桥或机主桥后点查询</span>
     </div>
 
     <section class="local-refresh-panel" id="localRefreshPanel" hidden>
       <div class="panel">
         <h2>
-          拉数高级 · 本机桥
+          拉数高级 · 桥配置
           <span class="panel-tools">
             <button type="button" class="ghost" id="localRefreshHideBtn">收起</button>
             <button type="button" class="ghost" id="localRefreshProbeBtn">检测</button>
-            <button type="button" class="primary" id="localRefreshRunBtn">向本机桥拉数</button>
+            <button type="button" class="primary" id="localRefreshRunBtn">向当前桥拉数</button>
           </span>
         </h2>
-        <p class="local-refresh-lead">默认 POST 到<strong>本机</strong> <code>127.0.0.1:8766</code>（同事用自己的 <code>secrets\api.key</code> + <code>START.bat</code> 起桥）。查询/刷新用 <strong>Mode both</strong> 带回 <code>products.byLang</code> 供产品去重。Chrome 若询问<strong>本地网络访问</strong>请点允许。桥不可用时才会临时读线上归档，并明确提示「桥离线」。可选局域网共享：把主机改成同事机 IP（非默认路径）。网页<strong>从不</strong>存 API Key。</p>
+        <p class="local-refresh-lead"><strong>本机桥</strong>：自己的 Key + <code>START.bat</code> → <code>127.0.0.1:8766</code>。<strong>机主桥</strong>：不配 Key，查询走机主 LAN（如 <code>192.168.x.x:8766</code>，机主需 <code>0.0.0.0</code> 在线）。顶栏可一键切换。Mode <strong>both</strong> 含产品明细。Chrome 拦「本地网络」时看到的是<strong>旧归档</strong>，不是小时任务最新数。小时任务只写本机/可选发布归档；Pages 实时 KPI 仍靠桥。网页<strong>从不</strong>存 API Key。</p>
         <div class="local-refresh-fields">
           <div class="field">
             <label for="localRefreshHost">桥主机</label>
-            <input type="text" id="localRefreshHost" value="127.0.0.1" placeholder="默认 127.0.0.1（本机）" autocomplete="off" />
+            <input type="text" id="localRefreshHost" value="127.0.0.1" placeholder="本机 127.0.0.1 或机主 LAN IP" autocomplete="off" />
           </div>
           <div class="field">
             <label for="localRefreshPort">端口</label>
@@ -384,6 +386,8 @@
       langScope: "four", // four | all | custom
       selectedLangs: new Set(DEFAULT_CHECKED_LANGS),
       bridgeOfflineFallback: false,
+      bridgeProfile: "local", // local | owner
+      publishedBridge: { localHost: "127.0.0.1", ownerHost: "", port: "8766" },
     };
 
     const $ = (id) => document.getElementById(id);
@@ -406,9 +410,9 @@
     // 查询/刷新优先 POST 本机桥（Mode both）；失败才回退已发布 JSON，并提示桥离线
     const FILE_BLOCK_HINT = "file:// 请先 START.bat 起本机桥（127.0.0.1:8766），再点「查询」";
     const DATA_MISSING_HINT = "桥离线且未找到 ./data/bi-data.json；请本机起桥后点「查询」";
-    const BRIDGE_OFFLINE_HINT = "桥离线：已临时显示线上归档（可能无产品明细）。请本机 START.bat 起桥后点「查询」";
-    const BRIDGE_NO_DETAIL_HINT = "当前数据无 products 明细，产品去重不可用。请用 Mode both 本机桥拉数";
-    const PAGES_HINT = "线上归档兜底；优先用本机桥 Mode both 拉数";
+    const BRIDGE_OFFLINE_HINT = "桥离线/被 Chrome 拦截：已显示线上归档（可能是旧文件，≠小时任务最新）。请允许本地网络，或切本机桥/机主桥后再查";
+    const BRIDGE_NO_DETAIL_HINT = "当前数据无 products 明细，产品去重不可用。请用 Mode both 经桥拉数";
+    const PAGES_HINT = "归档仅兜底；实时 KPI 需本机桥或机主桥";
     const isFileProtocol = () => location.protocol === "file:";
     const isHttpProtocol = () => location.protocol === "http:" || location.protocol === "https:";
 
@@ -1478,26 +1482,51 @@
       return false;
     }
 
+    function currentBridgeLabel() {
+      const host = localRefreshHost();
+      if (isLoopbackHost(host) || state.bridgeProfile === "local") return "本机桥";
+      return "机主桥";
+    }
+
+    function isLoopbackHost(host) {
+      const h = String(host || "").toLowerCase();
+      return h === "127.0.0.1" || h === "localhost" || h === "::1";
+    }
+
     function renderStatus(raw, filtered) {
-      const src = raw.source || state.loadMode;
       const fromBridge = state.loadMode === "bridge";
-      $("sourcePill").textContent = fromBridge
-        ? "数据源：本机桥"
-        : state.bridgeOfflineFallback
-          ? "数据源：桥离线·归档兜底"
-          : `数据源：${src}`;
-      $("sourcePill").className = "pill " + (fromBridge ? "ok" : "warn");
+      const bridgeName = currentBridgeLabel();
+      if (fromBridge) {
+        $("sourcePill").textContent = `数据源：${bridgeName}·实时`;
+        $("sourcePill").className = "pill ok";
+      } else if (state.bridgeOfflineFallback) {
+        $("sourcePill").textContent = "数据源：归档兜底（非小时最新）";
+        $("sourcePill").className = "pill warn";
+      } else {
+        $("sourcePill").textContent = `数据源：${raw.source || state.loadMode}`;
+        $("sourcePill").className = "pill warn";
+      }
       $("rangePill").textContent = `区间：${filtered.start} ~ ${filtered.end}`;
-      $("metaPill").textContent = `生成：${raw.generatedAt}（${raw.timezone || "Asia/Shanghai"}）`;
+      const gen = raw.generatedAt || "—";
+      const tz = raw.timezone || "Asia/Shanghai";
+      const host = localRefreshHost();
+      $("metaPill").textContent = fromBridge
+        ? `生成：${gen}（${tz}）· 经 ${bridgeName} ${host}`
+        : `生成：${gen}（${tz}）· 归档文件时间，非桥实时`;
       let hint = `./data/${state.dataFileLabel}`;
       let hintOk = false;
       if (state.loadMode === "blocked") hint = FILE_BLOCK_HINT;
       else if (state.loadMode === "missing") hint = DATA_MISSING_HINT;
       else if (fromBridge) {
-        hint = payloadHasProductDetails(raw) ? "本机桥 · Mode both 含明细" : "本机桥 · 无产品明细（请确认 Mode both）";
-        hintOk = payloadHasProductDetails(raw);
+        const detailOk = payloadHasProductDetails(raw);
+        hint = detailOk
+          ? `${bridgeName}实时 · Mode both 含明细`
+          : `${bridgeName}实时 · 无产品明细（请确认 Mode both）`;
+        hintOk = detailOk;
       } else if (state.bridgeOfflineFallback) {
-        hint = payloadHasProductDetails(raw) ? BRIDGE_OFFLINE_HINT : `${BRIDGE_OFFLINE_HINT} · ${BRIDGE_NO_DETAIL_HINT}`;
+        hint = payloadHasProductDetails(raw)
+          ? BRIDGE_OFFLINE_HINT
+          : `${BRIDGE_OFFLINE_HINT} · ${BRIDGE_NO_DETAIL_HINT}`;
       } else if (!payloadHasProductDetails(raw) && (state.loadMode === "file" || state.loadMode === "sample")) {
         hint = BRIDGE_NO_DETAIL_HINT;
       } else if (filtered.placeholder || raw._compat) hint = "趋势占位";
@@ -1630,24 +1659,35 @@
       if (btn) btn.textContent = open ? "收起拉数高级" : "拉数高级";
     }
 
+    const LOCAL_REFRESH_LS_PROFILE = "yuanku.localRefresh.profile";
+
     /**
-     * Optional published host+port (no secrets). Default path is 本机 127.0.0.1 —
-     * do NOT overwrite local host with owner LAN IP (colleagues use own bridge).
+     * Published bridge-config: localHost + ownerHost (or host as owner LAN).
+     * No secrets. Used for 本机桥 / 机主桥 one-click switch.
      */
     async function loadPublishedBridgeConfig() {
+      const pub = state.publishedBridge;
       if (isFileProtocol()) return null;
       try {
         const cfg = await fetchJson(`./data/bridge-config.json?t=${Date.now()}`);
         if (!cfg || typeof cfg !== "object") return null;
-        // Never accept secrets from published config
         if (cfg.token || cfg.apiKey || cfg.key || cfg.authorization) {
           console.warn("bridge-config.json must not contain secrets; ignored secret fields");
         }
-        // Port only as soft default when user has no LS port; host stays 127.0.0.1 unless user set LS
-        const port = cfg.port != null ? String(cfg.port).trim() : "";
+        const port = cfg.port != null ? String(cfg.port).trim() : pub.port;
+        const localHost = String(cfg.localHost || cfg.loopbackHost || "127.0.0.1").trim() || "127.0.0.1";
+        let ownerHost = String(cfg.ownerHost || cfg.lanIp || "").trim();
+        const host = String(cfg.host || cfg.bindHost || "").trim();
+        if (!ownerHost && host && !isLoopbackHost(host)) ownerHost = host;
+        if (!ownerHost && host) ownerHost = host;
+        state.publishedBridge = {
+          localHost,
+          ownerHost: ownerHost || "",
+          port: port || "8766",
+        };
         if (port && $("localRefreshPort")) {
           const fromLs = (() => { try { return localStorage.getItem(LOCAL_REFRESH_LS_PORT) || ""; } catch (_) { return ""; } })();
-          if (!fromLs && !$("localRefreshPort").value) $("localRefreshPort").value = port;
+          if (!fromLs) $("localRefreshPort").value = port;
         }
         return cfg;
       } catch (_) {
@@ -1655,7 +1695,40 @@
       }
     }
 
-    /** 统一「查询」：优先本机桥 POST（Mode both）；失败时 Pages 回退归档并提示桥离线。网页无 Key。 */
+    function syncBridgeProfileChips() {
+      const localBtn = $("bridgeProfileLocal");
+      const ownerBtn = $("bridgeProfileOwner");
+      if (localBtn) localBtn.classList.toggle("active", state.bridgeProfile === "local");
+      if (ownerBtn) ownerBtn.classList.toggle("active", state.bridgeProfile === "owner");
+    }
+
+    /** Apply 本机桥 / 机主桥 profile to host field and persist. */
+    function setBridgeProfile(profile, { save = true, toastMsg = true } = {}) {
+      const pub = state.publishedBridge || {};
+      const next = profile === "owner" ? "owner" : "local";
+      state.bridgeProfile = next;
+      if ($("localRefreshHost")) {
+        if (next === "owner") {
+          const oh = pub.ownerHost || "";
+          if (oh) $("localRefreshHost").value = oh;
+          else if (toastMsg) toast("bridge-config 未配置机主 LAN IP；请在拉数高级手动填写", true, 5600);
+        } else {
+          $("localRefreshHost").value = pub.localHost || "127.0.0.1";
+        }
+      }
+      if (pub.port && $("localRefreshPort") && !$("localRefreshPort").value) {
+        $("localRefreshPort").value = pub.port;
+      }
+      syncBridgeProfileChips();
+      if (save) saveLocalRefreshPrefs();
+      if (toastMsg) {
+        toast(next === "owner"
+          ? `已切到机主桥 ${localRefreshHost()}（不配 Key；机主需在线且 Chrome 允许本地网络）`
+          : `已切到本机桥 ${localRefreshHost()}（需本机 Key + START.bat）`);
+      }
+    }
+
+    /** 统一「查询」：按当前本机桥/机主桥 POST（Mode both）；失败回退归档并提示。网页无 Key。 */
     async function runQuery() {
       const btn = $("queryBtn");
       if (btn) btn.disabled = true;
@@ -1668,21 +1741,27 @@
 
     function migrateLocalRefreshPrefsOnce() {
       try {
-        if (!localStorage.getItem("yuanku.localRefresh.prefLocalBoth.v1")) {
-          localStorage.setItem("yuanku.localRefresh.prefLocalBoth.v1", "1");
-          // 默认改本机 + Mode both（不再默认业主机 LAN / stat）
-          localStorage.setItem(LOCAL_REFRESH_LS_HOST, "127.0.0.1");
-          localStorage.setItem(LOCAL_REFRESH_LS_MODE, "both");
+        // Keep Mode both default; do NOT wipe owner LAN host anymore
+        if (!localStorage.getItem("yuanku.localRefresh.prefBoth.v2")) {
+          localStorage.setItem("yuanku.localRefresh.prefBoth.v2", "1");
+          if (!localStorage.getItem(LOCAL_REFRESH_LS_MODE)) {
+            localStorage.setItem(LOCAL_REFRESH_LS_MODE, "both");
+          }
         }
       } catch (_) { /* ignore */ }
+    }
+
+    function defaultBridgeProfile() {
+      // file:// / START.bat → 本机桥；Pages 且配置了机主 LAN → 机主桥（零 Key）
+      if (isFileProtocol()) return "local";
+      const oh = state.publishedBridge?.ownerHost;
+      if (oh && !isLoopbackHost(oh)) return "owner";
+      return "local";
     }
 
     function loadLocalRefreshPrefs() {
       migrateLocalRefreshPrefsOnce();
       try {
-        const h = localStorage.getItem(LOCAL_REFRESH_LS_HOST);
-        if (h && $("localRefreshHost")) $("localRefreshHost").value = h;
-        else if ($("localRefreshHost") && !$("localRefreshHost").value) $("localRefreshHost").value = "127.0.0.1";
         const p = localStorage.getItem(LOCAL_REFRESH_LS_PORT);
         if (p && $("localRefreshPort")) $("localRefreshPort").value = p;
         const t = localStorage.getItem(LOCAL_REFRESH_LS_TOKEN);
@@ -1693,6 +1772,17 @@
         } else if ($("localRefreshMode")) {
           $("localRefreshMode").value = "both";
         }
+        let profile = localStorage.getItem(LOCAL_REFRESH_LS_PROFILE);
+        if (profile !== "local" && profile !== "owner") profile = defaultBridgeProfile();
+        // Host: prefer profile targets; fall back to saved host
+        const savedHost = localStorage.getItem(LOCAL_REFRESH_LS_HOST) || "";
+        setBridgeProfile(profile, { save: false, toastMsg: false });
+        if (savedHost && profile === "owner" && !state.publishedBridge.ownerHost) {
+          $("localRefreshHost").value = savedHost;
+        } else if (savedHost && profile === "local" && isLoopbackHost(savedHost)) {
+          $("localRefreshHost").value = savedHost;
+        }
+        syncBridgeProfileChips();
       } catch (_) { /* ignore */ }
     }
 
@@ -1702,6 +1792,7 @@
         localStorage.setItem(LOCAL_REFRESH_LS_PORT, String(($("localRefreshPort") && $("localRefreshPort").value) || "8766"));
         localStorage.setItem(LOCAL_REFRESH_LS_TOKEN, String(($("localRefreshToken") && $("localRefreshToken").value) || ""));
         localStorage.setItem(LOCAL_REFRESH_LS_MODE, String(($("localRefreshMode") && $("localRefreshMode").value) || "both"));
+        localStorage.setItem(LOCAL_REFRESH_LS_PROFILE, state.bridgeProfile || "local");
       } catch (_) { /* ignore */ }
     }
 
@@ -1717,13 +1808,18 @@
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.ok) {
           setLocalRefreshStatus(`桥：不可用 HTTP ${res.status}`, "bad");
-          toast("本机桥未就绪。请双击 START.bat / start-refresh-agent.bat（默认 127.0.0.1:8766）", true);
+          toast(
+            state.bridgeProfile === "owner"
+              ? "机主桥未就绪。请机主启动桥（bind 0.0.0.0:8766）并开防火墙"
+              : "本机桥未就绪。请双击 START.bat（127.0.0.1:8766）",
+            true
+          );
           return false;
         }
         const tokenHint = data.tokenRequired ? "需桥口令" : "无口令";
         const bindHint = data.bind ? `bind=${data.bind}` : "";
         setLocalRefreshStatus(`桥：就绪 · ${base} · mode=${data.mode || "?"} · ${tokenHint}${bindHint ? " · " + bindHint : ""}`, "ok");
-        toast("本机拉数桥已连通（API Key 只在本机 secrets\\api.key）");
+        toast(`${currentBridgeLabel()}已连通 ${base}（Key 只在跑桥的那台电脑）`);
         return true;
       } catch (err) {
         if (isLocalNetworkAccessDenied(err)) {
@@ -1733,8 +1829,14 @@
           setLocalRefreshPanelOpen(true);
           return false;
         }
-        setLocalRefreshStatus(`桥：连不上 ${base}（未启动？）`, "bad");
-        toast("连不上本机桥。请 START.bat 起桥后重试（默认 127.0.0.1:8766）。", true, 6400);
+        setLocalRefreshStatus(`桥：连不上 ${base}`, "bad");
+        toast(
+          state.bridgeProfile === "owner"
+            ? `连不上机主桥 ${base}。确认机主 0.0.0.0:8766 在线、同网段、防火墙已开。`
+            : `连不上本机桥 ${base}。请 START.bat 起桥后重试。`,
+          true,
+          6400
+        );
         return false;
       }
     }
@@ -1806,11 +1908,12 @@
       const prevHint = fetchRange.prev
         ? `（含上一周期 ${fetchRange.prev.start}~${fetchRange.prev.end}）`
         : "";
-      setLocalRefreshStatus(`桥：拉数中… ${base} · ${mode} · ${start} → ${end}${prevHint}`, "warn");
+      const bridgeName = currentBridgeLabel();
+      setLocalRefreshStatus(`${bridgeName}：拉数中… ${base} · ${mode} · ${start} → ${end}${prevHint}`, "warn");
       if (autoBoot) {
-        toast(`正在经本机桥拉数 ${start} ~ ${end}（Mode ${mode}）；展现 ${displayStart}~${displayEnd}`);
+        toast(`正在经${bridgeName}拉数 ${start} ~ ${end}（Mode ${mode}）；展现 ${displayStart}~${displayEnd}`);
       } else {
-        toast(`已向本机桥提交 ${start} ~ ${end}${prevHint} · Mode ${mode}；展现 ${displayStart}~${displayEnd}`);
+        toast(`已向${bridgeName}提交 ${start} ~ ${end}${prevHint} · Mode ${mode}；展现 ${displayStart}~${displayEnd}`);
       }
       const runBtn = $("localRefreshRunBtn");
       const queryBtn = $("queryBtn");
@@ -1826,20 +1929,20 @@
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.ok) {
           const err = shortenBridgeError((data && (data.detail || data.error)) || `HTTP ${res.status}`);
-          setLocalRefreshStatus(`桥：失败 · ${err}`, "bad");
+          setLocalRefreshStatus(`${bridgeName}：失败 · ${err}`, "bad");
           if (fallbackPublished) {
-            toast(`本机桥失败（${err}）。${BRIDGE_OFFLINE_HINT}`, true, 8000);
+            toast(`${bridgeName}失败（${err}）。${BRIDGE_OFFLINE_HINT}`, true, 8000);
             await refreshData({ quiet: false, asBridgeFallback: true });
             return;
           }
-          if (!autoBoot) toast(`本机桥拉数失败：${err}`, true, 7200);
+          if (!autoBoot) toast(`${bridgeName}拉数失败：${err}`, true, 7200);
           setLocalRefreshPanelOpen(true);
           return;
         }
-        const doneHint = `桥：完成 · ${data.start || start}→${data.end || end} · 展现 ${displayStart}~${displayEnd} · ${data.mode || mode}`;
+        const doneHint = `${bridgeName}：完成 · ${data.start || start}→${data.end || end} · 展现 ${displayStart}~${displayEnd} · ${data.mode || mode}`;
         const okMsg = autoBoot
-          ? `已自动经本机桥拉取 ${start}~${end}（展现 ${displayStart}~${displayEnd}）`
-          : `已拉取 ${start}~${end}（展现 ${displayStart}~${displayEnd}），鉴权仅在本机`;
+          ? `已自动经${bridgeName}拉取 ${start}~${end}（展现 ${displayStart}~${displayEnd}）`
+          : `已拉取 ${start}~${end}（展现 ${displayStart}~${displayEnd}），鉴权仅在跑桥电脑`;
         // Prefer bi embedded in POST /refresh body
         const embedded = extractBridgeBi(data);
         if (embedded) {
@@ -1924,9 +2027,25 @@
       if ($("localRefreshRunBtn")) {
         $("localRefreshRunBtn").addEventListener("click", () => runLocalRefreshBridge({ fallbackPublished: !isFileProtocol() }));
       }
+      if ($("bridgeProfileLocal")) {
+        $("bridgeProfileLocal").addEventListener("click", () => setBridgeProfile("local"));
+      }
+      if ($("bridgeProfileOwner")) {
+        $("bridgeProfileOwner").addEventListener("click", () => setBridgeProfile("owner"));
+      }
       ["localRefreshHost", "localRefreshPort", "localRefreshToken", "localRefreshMode"].forEach((id) => {
         const el = $(id);
-        if (el) el.addEventListener("change", saveLocalRefreshPrefs);
+        if (!el) return;
+        el.addEventListener("change", () => {
+          if (id === "localRefreshHost") {
+            const h = localRefreshHost();
+            state.bridgeProfile = isLoopbackHost(h) ? "local" : "owner";
+            // Remember owner LAN when user types a non-loopback host
+            if (!isLoopbackHost(h)) state.publishedBridge.ownerHost = h;
+            syncBridgeProfileChips();
+          }
+          saveLocalRefreshPrefs();
+        });
       });
     }
 
@@ -1977,11 +2096,11 @@
       }
 
       const boot = async () => {
-        // 展现默认当月1号～今天；每次打开优先本机桥 Mode both（含上期）
+        // 展现默认当月1号～今天；按本机桥/机主桥配置优先经桥拉数
         defaultMonthRange();
         applyProtocolHints();
-        loadLocalRefreshPrefs();
         await loadPublishedBridgeConfig();
+        loadLocalRefreshPrefs();
         if (isFileProtocol()) {
           await bootLoadWithPrevPeriod();
           if (state.raw) return;

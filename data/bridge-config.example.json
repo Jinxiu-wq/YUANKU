@@ -1,8 +1,9 @@
 {
-  "host": "127.0.0.1",
+  "localHost": "127.0.0.1",
+  "ownerHost": "192.168.x.x",
+  "host": "192.168.x.x",
   "port": 8766,
   "notes": [
-    "Default: local bridge 127.0.0.1. Optional: owner LAN IP for shared bridge.",
-    "No secrets in this file (no token, no api.key)."
+    "localHost = 本机桥; ownerHost/host = 机主 LAN 桥. No secrets in this file."
   ]
 }
