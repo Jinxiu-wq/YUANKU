@@ -1,10 +1,8 @@
 {
-  "host": "YOUR_LAN_IP",
+  "host": "127.0.0.1",
   "port": 8766,
   "notes": [
-    "EXAMPLE only — copy to data/bridge-config.json and set host to the owner PC real LAN IP (ipconfig), e.g. 192.168.x.x.",
-    "Publish bridge-config.json on GitHub Pages (NO secrets).",
-    "Do NOT put bridge token, api.key, Cookie, or Authorization here.",
-    "Default: bridge token empty on host — colleagues need no 主机高级 / no password."
+    "Default: local bridge 127.0.0.1. Optional: owner LAN IP for shared bridge.",
+    "No secrets in this file (no token, no api.key)."
   ]
 }

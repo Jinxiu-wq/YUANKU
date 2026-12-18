@@ -248,8 +248,8 @@
       </div>
       <div class="preset-row" style="margin-left:auto">
         <button type="button" class="ghost" id="resetBtn">重置</button>
-        <button type="button" class="primary" id="queryBtn" title="向业主机局域网桥提交日期区间与语种（同事零下载）">查询</button>
-        <button type="button" class="ghost" id="localRefreshToggleBtn" title="可选：覆盖业主机 IP/端口；口令仅当机主启用了桥 token">主机高级</button>
+        <button type="button" class="primary" id="queryBtn" title="向本机拉数桥提交日期区间与语种（Mode both，含产品明细）">查询</button>
+        <button type="button" class="ghost" id="localRefreshToggleBtn" title="可选：改本机/局域网 IP、端口、Mode；桥口令仅当启用了 token">拉数高级</button>
       </div>
     </section>
 
@@ -257,24 +257,24 @@
       <span class="pill" id="sourcePill">数据源：—</span>
       <span class="pill" id="rangePill">区间：—</span>
       <span class="pill" id="metaPill">生成：—</span>
-      <span class="pill warn" id="hintPill">读 ./data/bi-data.json</span>
+      <span class="pill warn" id="hintPill">优先本机桥拉数</span>
     </div>
 
     <section class="local-refresh-panel" id="localRefreshPanel" hidden>
       <div class="panel">
         <h2>
-          主机高级 · 局域网拉数桥
+          拉数高级 · 本机桥
           <span class="panel-tools">
             <button type="button" class="ghost" id="localRefreshHideBtn">收起</button>
             <button type="button" class="ghost" id="localRefreshProbeBtn">检测</button>
-            <button type="button" class="primary" id="localRefreshRunBtn">向主机拉数</button>
+            <button type="button" class="primary" id="localRefreshRunBtn">向本机桥拉数</button>
           </span>
         </h2>
-        <p class="local-refresh-lead">同公司局域网：浏览器把日期区间 POST 到<strong>业主机</strong>桥（非同事自己的 127.0.0.1）。默认<strong>免口令</strong>——同事只需点「查询」。Chrome 会询问<strong>本地网络访问</strong>（不是「通知」）——请点允许，否则会静默回退到已发布 JSON。Key 只在业主机 secrets\api.key。发布的 <code>data/bridge-config.json</code> 只含主机 IP+端口，<strong>不含</strong>口令/Key。若机主在桥配置里设了 token，再在此选填口令（非 API Key，仅存 localStorage）。</p>
+        <p class="local-refresh-lead">默认 POST 到<strong>本机</strong> <code>127.0.0.1:8766</code>（同事用自己的 <code>secrets\api.key</code> + <code>START.bat</code> 起桥）。查询/刷新用 <strong>Mode both</strong> 带回 <code>products.byLang</code> 供产品去重。Chrome 若询问<strong>本地网络访问</strong>请点允许。桥不可用时才会临时读线上归档，并明确提示「桥离线」。可选局域网共享：把主机改成同事机 IP（非默认路径）。网页<strong>从不</strong>存 API Key。</p>
         <div class="local-refresh-fields">
           <div class="field">
-            <label for="localRefreshHost">业主机 IP</label>
-            <input type="text" id="localRefreshHost" placeholder="例 192.168.1.88 或 127.0.0.1" autocomplete="off" />
+            <label for="localRefreshHost">桥主机</label>
+            <input type="text" id="localRefreshHost" value="127.0.0.1" placeholder="默认 127.0.0.1（本机）" autocomplete="off" />
           </div>
           <div class="field">
             <label for="localRefreshPort">端口</label>
@@ -282,13 +282,13 @@
           </div>
           <div class="field">
             <label for="localRefreshToken">桥口令（可选）</label>
-            <input type="password" id="localRefreshToken" placeholder="默认空；仅机主启用 token 时填写" autocomplete="off" />
+            <input type="password" id="localRefreshToken" placeholder="默认空；仅启用 token 时填写" autocomplete="off" />
           </div>
           <div class="field">
             <label for="localRefreshMode">Mode</label>
             <select id="localRefreshMode">
-              <option value="stat" selected>stat</option>
-              <option value="both">both</option>
+              <option value="both" selected>both（含明细）</option>
+              <option value="stat">stat</option>
               <option value="allList">allList</option>
             </select>
           </div>
@@ -383,6 +383,7 @@
       dataFileLabel: "bi-data.json",
       langScope: "four", // four | all | custom
       selectedLangs: new Set(DEFAULT_CHECKED_LANGS),
+      bridgeOfflineFallback: false,
     };
 
     const $ = (id) => document.getElementById(id);
@@ -402,10 +403,12 @@
       x.setDate(x.getDate() + n);
       return x;
     }
-    // Pages「查询」= POST 业主机局域网桥（日期区间+语种）；失败可回退已发布 JSON
-    const FILE_BLOCK_HINT = "file:// 请确认主机高级里的业主机 IP 后点「查询」";
-    const DATA_MISSING_HINT = "未找到 ./data/bi-data.json；请先「查询」主机桥，或等业主机发布归档";
-    const PAGES_HINT = "已读发布数据 ./data/bi-data.json（归档）；点「查询」可按日期向主机桥拉数";
+    // 查询/刷新优先 POST 本机桥（Mode both）；失败才回退已发布 JSON，并提示桥离线
+    const FILE_BLOCK_HINT = "file:// 请先 START.bat 起本机桥（127.0.0.1:8766），再点「查询」";
+    const DATA_MISSING_HINT = "桥离线且未找到 ./data/bi-data.json；请本机起桥后点「查询」";
+    const BRIDGE_OFFLINE_HINT = "桥离线：已临时显示线上归档（可能无产品明细）。请本机 START.bat 起桥后点「查询」";
+    const BRIDGE_NO_DETAIL_HINT = "当前数据无 products 明细，产品去重不可用。请用 Mode both 本机桥拉数";
+    const PAGES_HINT = "线上归档兜底；优先用本机桥 Mode both 拉数";
     const isFileProtocol = () => location.protocol === "file:";
     const isHttpProtocol = () => location.protocol === "http:" || location.protocol === "https:";
 
@@ -494,6 +497,7 @@
     function applyLoadedPayload(data, mode, okMsg) {
       state.raw = normalizePayload(data);
       state.loadMode = mode;
+      if (mode === "bridge") state.bridgeOfflineFallback = false;
       rebuildLangFilterOptions();
       renderAll();
       if (okMsg) toast(okMsg);
@@ -1462,21 +1466,44 @@
       detectLangModeFromSelection();
     }
 
+    function payloadHasProductDetails(raw) {
+      const rows = raw?.rows || [];
+      if (rows.some((r) => String(r.productId || r.sourceId || "").trim())) return true;
+      const by = raw?.products?.byLang || {};
+      for (const [k, v] of Object.entries(by)) {
+        if (k === "note" || k === "optimizeByLang") continue;
+        const list = Array.isArray(v) ? v : (v && v.products) || [];
+        if (list.some((p) => p && (p.productId || p.sourceId || p.item_sku))) return true;
+      }
+      return false;
+    }
+
     function renderStatus(raw, filtered) {
       const src = raw.source || state.loadMode;
-      $("sourcePill").textContent = `数据源：${src}`;
-      $("sourcePill").className = "pill " + (src === "sample" ? "warn" : "ok");
+      const fromBridge = state.loadMode === "bridge";
+      $("sourcePill").textContent = fromBridge
+        ? "数据源：本机桥"
+        : state.bridgeOfflineFallback
+          ? "数据源：桥离线·归档兜底"
+          : `数据源：${src}`;
+      $("sourcePill").className = "pill " + (fromBridge ? "ok" : "warn");
       $("rangePill").textContent = `区间：${filtered.start} ~ ${filtered.end}`;
       $("metaPill").textContent = `生成：${raw.generatedAt}（${raw.timezone || "Asia/Shanghai"}）`;
       let hint = `./data/${state.dataFileLabel}`;
+      let hintOk = false;
       if (state.loadMode === "blocked") hint = FILE_BLOCK_HINT;
       else if (state.loadMode === "missing") hint = DATA_MISSING_HINT;
-      else if (state.loadMode === "bridge") hint = "本机拉数桥";
-      else if (filtered.placeholder || raw._compat) hint = "趋势占位";
+      else if (fromBridge) {
+        hint = payloadHasProductDetails(raw) ? "本机桥 · Mode both 含明细" : "本机桥 · 无产品明细（请确认 Mode both）";
+        hintOk = payloadHasProductDetails(raw);
+      } else if (state.bridgeOfflineFallback) {
+        hint = payloadHasProductDetails(raw) ? BRIDGE_OFFLINE_HINT : `${BRIDGE_OFFLINE_HINT} · ${BRIDGE_NO_DETAIL_HINT}`;
+      } else if (!payloadHasProductDetails(raw) && (state.loadMode === "file" || state.loadMode === "sample")) {
+        hint = BRIDGE_NO_DETAIL_HINT;
+      } else if (filtered.placeholder || raw._compat) hint = "趋势占位";
       else if (state.loadMode === "sample") hint = "样例";
       $("hintPill").textContent = hint;
-      const okModes = new Set(["file", "bridge"]);
-      $("hintPill").className = "pill " + (okModes.has(state.loadMode) && !filtered.placeholder ? "ok" : "warn");
+      $("hintPill").className = "pill " + (hintOk && !filtered.placeholder ? "ok" : "warn");
     }
 
     function renderAll() {
@@ -1496,26 +1523,28 @@
     }
 
     async function loadPrimaryBiData(bust) {
-      // 默认底层：已发布 bi-data.json（近两月归档）；展现区间由日期筛选单独过滤
+      // 仅作桥不可用时的线上归档兜底
       const data = await fetchJson(`./data/bi-data.json?${bust}`);
       state.dataFileLabel = "bi-data.json";
       return data;
     }
 
-    async function refreshData({ preferSample = false, quiet = false } = {}) {
+    /** Load published archive / sample as explicit bridge-offline fallback. */
+    async function refreshData({ preferSample = false, quiet = false, asBridgeFallback = false } = {}) {
       const bust = `t=${Date.now()}`;
-      // file://：不读 ./data；优先从桥 GET，否则引导「查询」/主机高级（无需另开本机 http）
       if (isFileProtocol() && !preferSample) {
         try {
           await tryLoadFromBridge("已从本机桥重载");
+          state.bridgeOfflineFallback = false;
           return;
         } catch (_) { /* bridge offline or empty */ }
         if (state.raw && state.loadMode === "bridge") {
-          if (!quiet) toast("file:// 下请点「查询」或「主机高级→向本机拉数」；当前仍显示桥内已载入数据", false, 4800);
+          if (!quiet) toast("file:// 下请点「查询」向本机桥拉数；当前仍显示桥内已载入数据", false, 4800);
           renderAll();
           return;
         }
         state.loadMode = "blocked";
+        state.bridgeOfflineFallback = true;
         showDataHint(FILE_BLOCK_HINT);
         if (!quiet) toast(FILE_BLOCK_HINT, true, 5600);
         return;
@@ -1524,30 +1553,37 @@
         if (!preferSample) {
           try {
             const data = await loadPrimaryBiData(bust);
-            applyLoadedPayload(data, "file", quiet ? null : `已查询：data/${state.dataFileLabel}`);
+            state.bridgeOfflineFallback = !!asBridgeFallback;
+            const msg = asBridgeFallback
+              ? BRIDGE_OFFLINE_HINT
+              : `已读归档：data/${state.dataFileLabel}`;
+            applyLoadedPayload(data, "file", quiet ? null : msg);
+            if (asBridgeFallback) showDataHint(BRIDGE_OFFLINE_HINT);
+            else if (!payloadHasProductDetails(state.raw)) showDataHint(BRIDGE_NO_DETAIL_HINT);
             return;
           } catch (_) { /* fallthrough */ }
         }
         try {
           const sample = await fetchJson(`./data/sample-bi-data.json?${bust}`);
           state.dataFileLabel = "sample-bi-data.json";
+          state.bridgeOfflineFallback = !!asBridgeFallback;
           applyLoadedPayload(
             sample,
             preferSample ? "sample" : "missing",
-            preferSample ? "已载入样例数据" : "未找到 data/bi-data.json，已用样例。请等发布或主机高级拉数"
+            preferSample ? "已载入样例数据" : (asBridgeFallback ? BRIDGE_OFFLINE_HINT : DATA_MISSING_HINT)
           );
-          if (!preferSample) {
-            showDataHint(DATA_MISSING_HINT);
-          }
+          if (!preferSample) showDataHint(asBridgeFallback ? BRIDGE_OFFLINE_HINT : DATA_MISSING_HINT);
         } catch (err) {
           state.loadMode = "missing";
-          const msg = `查询失败：${err.message}。请等业主机发布 data/bi-data.json`;
+          state.bridgeOfflineFallback = true;
+          const msg = `桥离线且无归档：${err.message}。请本机起桥后点「查询」`;
           showDataHint(msg);
           toast(msg, true, 5600);
         }
       } catch (err) {
         state.loadMode = "missing";
-        const msg = `查询失败：${err.message}。请等业主机发布 JSON`;
+        state.bridgeOfflineFallback = true;
+        const msg = `桥离线且无归档：${err.message}`;
         showDataHint(msg);
         toast(msg, true, 5600);
       }
@@ -1591,29 +1627,27 @@
       if (!panel) return;
       panel.hidden = !open;
       const btn = $("localRefreshToggleBtn");
-      if (btn) btn.textContent = open ? "收起主机高级" : "主机高级";
+      if (btn) btn.textContent = open ? "收起拉数高级" : "拉数高级";
     }
 
-    /** Load published host+port (no secrets). Token stays in localStorage only. */
+    /**
+     * Optional published host+port (no secrets). Default path is 本机 127.0.0.1 —
+     * do NOT overwrite local host with owner LAN IP (colleagues use own bridge).
+     */
     async function loadPublishedBridgeConfig() {
       if (isFileProtocol()) return null;
       try {
         const cfg = await fetchJson(`./data/bridge-config.json?t=${Date.now()}`);
         if (!cfg || typeof cfg !== "object") return null;
-        const host = String(cfg.host || cfg.bindHost || cfg.lanIp || "").trim();
-        const port = cfg.port != null ? String(cfg.port).trim() : "";
         // Never accept secrets from published config
         if (cfg.token || cfg.apiKey || cfg.key || cfg.authorization) {
           console.warn("bridge-config.json must not contain secrets; ignored secret fields");
         }
-        if (host && $("localRefreshHost")) {
-          const fromLs = (() => { try { return localStorage.getItem(LOCAL_REFRESH_LS_HOST) || ""; } catch (_) { return ""; } })();
-          // Prefer localStorage override; else fill from published config (no secrets)
-          if (!fromLs) $("localRefreshHost").value = host;
-        }
+        // Port only as soft default when user has no LS port; host stays 127.0.0.1 unless user set LS
+        const port = cfg.port != null ? String(cfg.port).trim() : "";
         if (port && $("localRefreshPort")) {
           const fromLs = (() => { try { return localStorage.getItem(LOCAL_REFRESH_LS_PORT) || ""; } catch (_) { return ""; } })();
-          if (!fromLs) $("localRefreshPort").value = port;
+          if (!fromLs && !$("localRefreshPort").value) $("localRefreshPort").value = port;
         }
         return cfg;
       } catch (_) {
@@ -1621,7 +1655,7 @@
       }
     }
 
-    /** 统一「查询」：向业主机局域网桥 POST 日期区间+语种；失败时 Pages 可回退已发布 JSON。网页无 Key。 */
+    /** 统一「查询」：优先本机桥 POST（Mode both）；失败时 Pages 回退归档并提示桥离线。网页无 Key。 */
     async function runQuery() {
       const btn = $("queryBtn");
       if (btn) btn.disabled = true;
@@ -1632,10 +1666,23 @@
       }
     }
 
+    function migrateLocalRefreshPrefsOnce() {
+      try {
+        if (!localStorage.getItem("yuanku.localRefresh.prefLocalBoth.v1")) {
+          localStorage.setItem("yuanku.localRefresh.prefLocalBoth.v1", "1");
+          // 默认改本机 + Mode both（不再默认业主机 LAN / stat）
+          localStorage.setItem(LOCAL_REFRESH_LS_HOST, "127.0.0.1");
+          localStorage.setItem(LOCAL_REFRESH_LS_MODE, "both");
+        }
+      } catch (_) { /* ignore */ }
+    }
+
     function loadLocalRefreshPrefs() {
+      migrateLocalRefreshPrefsOnce();
       try {
         const h = localStorage.getItem(LOCAL_REFRESH_LS_HOST);
         if (h && $("localRefreshHost")) $("localRefreshHost").value = h;
+        else if ($("localRefreshHost") && !$("localRefreshHost").value) $("localRefreshHost").value = "127.0.0.1";
         const p = localStorage.getItem(LOCAL_REFRESH_LS_PORT);
         if (p && $("localRefreshPort")) $("localRefreshPort").value = p;
         const t = localStorage.getItem(LOCAL_REFRESH_LS_TOKEN);
@@ -1643,16 +1690,18 @@
         const m = localStorage.getItem(LOCAL_REFRESH_LS_MODE);
         if (m && $("localRefreshMode") && ["stat", "both", "allList"].includes(m)) {
           $("localRefreshMode").value = m;
+        } else if ($("localRefreshMode")) {
+          $("localRefreshMode").value = "both";
         }
       } catch (_) { /* ignore */ }
     }
 
     function saveLocalRefreshPrefs() {
       try {
-        localStorage.setItem(LOCAL_REFRESH_LS_HOST, String(($("localRefreshHost") && $("localRefreshHost").value) || ""));
+        localStorage.setItem(LOCAL_REFRESH_LS_HOST, String(($("localRefreshHost") && $("localRefreshHost").value) || "127.0.0.1"));
         localStorage.setItem(LOCAL_REFRESH_LS_PORT, String(($("localRefreshPort") && $("localRefreshPort").value) || "8766"));
         localStorage.setItem(LOCAL_REFRESH_LS_TOKEN, String(($("localRefreshToken") && $("localRefreshToken").value) || ""));
-        localStorage.setItem(LOCAL_REFRESH_LS_MODE, String(($("localRefreshMode") && $("localRefreshMode").value) || "stat"));
+        localStorage.setItem(LOCAL_REFRESH_LS_MODE, String(($("localRefreshMode") && $("localRefreshMode").value) || "both"));
       } catch (_) { /* ignore */ }
     }
 
@@ -1668,13 +1717,13 @@
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.ok) {
           setLocalRefreshStatus(`桥：不可用 HTTP ${res.status}`, "bad");
-          toast("主机拉数桥未就绪。请业主机启动 start-refresh-agent.bat 并开放防火墙端口", true);
+          toast("本机桥未就绪。请双击 START.bat / start-refresh-agent.bat（默认 127.0.0.1:8766）", true);
           return false;
         }
         const tokenHint = data.tokenRequired ? "需桥口令" : "无口令";
         const bindHint = data.bind ? `bind=${data.bind}` : "";
         setLocalRefreshStatus(`桥：就绪 · ${base} · mode=${data.mode || "?"} · ${tokenHint}${bindHint ? " · " + bindHint : ""}`, "ok");
-        toast("主机拉数桥已连通（API Key 仍只在业主机）");
+        toast("本机拉数桥已连通（API Key 只在本机 secrets\\api.key）");
         return true;
       } catch (err) {
         if (isLocalNetworkAccessDenied(err)) {
@@ -1684,8 +1733,8 @@
           setLocalRefreshPanelOpen(true);
           return false;
         }
-        setLocalRefreshStatus(`桥：连不上 ${base}（未启动/防火墙/非同网段）`, "bad");
-        toast("连不上业主机桥。确认同公司局域网、主机 IP、防火墙已开端口 8766、桥已启动。", true, 6400);
+        setLocalRefreshStatus(`桥：连不上 ${base}（未启动？）`, "bad");
+        toast("连不上本机桥。请 START.bat 起桥后重试（默认 127.0.0.1:8766）。", true, 6400);
         return false;
       }
     }
@@ -1721,7 +1770,7 @@
     }
 
     /**
-     * POST date range + langs to owner host bridge (Mode=stat).
+     * POST date range + langs to local bridge (default Mode=both for product IDs).
      * Fetch window is MoM-extended; date pickers remain the display range.
      * @param {{ fallbackPublished?: boolean, autoBoot?: boolean }} opts
      */
@@ -1748,9 +1797,8 @@
       // Archive hint from fetch start (covers previous period month)
       let month = "";
       if (/^\d{4}-\d{2}/.test(start)) month = start.slice(0, 7);
-      // Default: no bridge token required (same-company LAN). Only send header if user filled one.
-      const mode = (($("localRefreshMode") && $("localRefreshMode").value) || "stat");
-      // Always POST MoM-extended range + langIds; agent pulls Mode=stat with Key on host PC
+      // Default Mode both → products.byLang for 产品去重
+      const mode = (($("localRefreshMode") && $("localRefreshMode").value) || "both");
       const langIds = selectedLangIdsForFetch();
       const body = { mode, start, end, langIds };
       if (month) body.month = month;
@@ -1758,11 +1806,11 @@
       const prevHint = fetchRange.prev
         ? `（含上一周期 ${fetchRange.prev.start}~${fetchRange.prev.end}）`
         : "";
-      setLocalRefreshStatus(`桥：拉数中… ${base} · ${start} → ${end}${prevHint}`, "warn");
+      setLocalRefreshStatus(`桥：拉数中… ${base} · ${mode} · ${start} → ${end}${prevHint}`, "warn");
       if (autoBoot) {
-        toast(`默认补拉环比上期 ${start} ~ ${end}；展现仍为 ${displayStart}~${displayEnd}`);
+        toast(`正在经本机桥拉数 ${start} ~ ${end}（Mode ${mode}）；展现 ${displayStart}~${displayEnd}`);
       } else {
-        toast(`已向主机桥提交拉数 ${start} ~ ${end}${prevHint}；展现仍为 ${displayStart}~${displayEnd}`);
+        toast(`已向本机桥提交 ${start} ~ ${end}${prevHint} · Mode ${mode}；展现 ${displayStart}~${displayEnd}`);
       }
       const runBtn = $("localRefreshRunBtn");
       const queryBtn = $("queryBtn");
@@ -1780,28 +1828,26 @@
           const err = shortenBridgeError((data && (data.detail || data.error)) || `HTTP ${res.status}`);
           setLocalRefreshStatus(`桥：失败 · ${err}`, "bad");
           if (fallbackPublished) {
-            if (!autoBoot || !state.raw) {
-              toast(`主机桥失败（${err}），已临时显示发布档；修好桥后再查`, true, 7200);
-            }
-            if (!state.raw) await refreshData({ quiet: true });
-            else if (autoBoot) {
-              showDataHint("发布档缺上一周期；同网段点「查询」或修好桥后刷新可补拉");
-            }
+            toast(`本机桥失败（${err}）。${BRIDGE_OFFLINE_HINT}`, true, 8000);
+            await refreshData({ quiet: false, asBridgeFallback: true });
             return;
           }
-          if (!autoBoot) toast(`主机拉数失败：${err}`, true, 7200);
+          if (!autoBoot) toast(`本机桥拉数失败：${err}`, true, 7200);
           setLocalRefreshPanelOpen(true);
           return;
         }
         const doneHint = `桥：完成 · ${data.start || start}→${data.end || end} · 展现 ${displayStart}~${displayEnd} · ${data.mode || mode}`;
         const okMsg = autoBoot
-          ? `已自动补拉 ${start}~${end}（展现 ${displayStart}~${displayEnd}）`
+          ? `已自动经本机桥拉取 ${start}~${end}（展现 ${displayStart}~${displayEnd}）`
           : `已拉取 ${start}~${end}（展现 ${displayStart}~${displayEnd}），鉴权仅在本机`;
         // Prefer bi embedded in POST /refresh body
         const embedded = extractBridgeBi(data);
         if (embedded) {
           state.dataFileLabel = "bridge/refresh";
           applyLoadedPayload(embedded, "bridge", okMsg);
+          if (!payloadHasProductDetails(state.raw) && mode === "both") {
+            showDataHint(BRIDGE_NO_DETAIL_HINT);
+          }
           setLocalRefreshStatus(doneHint, "ok");
           return;
         }
@@ -1810,9 +1856,8 @@
           setLocalRefreshStatus(doneHint, "ok");
         } catch (loadErr) {
           if (fallbackPublished) {
-            if (!state.raw) await refreshData({ quiet: true });
-            setLocalRefreshStatus(`桥：拉数完成 · 已回退 ./data`, "ok");
-            if (!autoBoot) toast("主机拉数完成；响应无 bi，已回退已发布 JSON（请更新桥）", false, 4800);
+            await refreshData({ quiet: false, asBridgeFallback: true });
+            setLocalRefreshStatus("桥：拉数完成但响应无 bi · 已桥离线兜底归档", "warn");
           } else {
             setLocalRefreshStatus("桥：拉数完成 · 响应无 bi，请更新 local-refresh-agent 后重试", "warn");
             if (!autoBoot) toast("拉数成功但响应未带 bi：请覆盖更新 local-source-fetch 并重启桥", true, 7200);
@@ -1826,23 +1871,19 @@
           showDataHint(LNA_HELP);
           if (!autoBoot) setLocalRefreshPanelOpen(true);
           toast(LNA_HELP, true, 16000);
-          // Still show published archive so page is not blank — but do NOT overwrite LNA toast.
-          if (fallbackPublished && !state.raw) {
-            try { await refreshData({ quiet: true }); } catch (_) { /* ignore */ }
+          if (fallbackPublished) {
+            try { await refreshData({ quiet: true, asBridgeFallback: true }); } catch (_) { /* ignore */ }
+            showDataHint(`${LNA_HELP} · 已临时显示归档`);
           }
           return;
         }
-        setLocalRefreshStatus(`桥：请求失败（${base} · 未启动/防火墙/CORS）`, "bad");
+        setLocalRefreshStatus(`桥离线（${base} · 未启动/防火墙）`, "bad");
         if (fallbackPublished) {
-          if (!state.raw) {
-            toast(`连不上主机桥，改读已发布 JSON…`, true, 7200);
-            try { await refreshData({ quiet: true }); } catch (_) { /* ignore */ }
-          } else if (autoBoot) {
-            showDataHint("发布档缺上一周期；同网段点「查询」可补拉环比基数");
-          }
+          toast(BRIDGE_OFFLINE_HINT, true, 8000);
+          try { await refreshData({ quiet: false, asBridgeFallback: true }); } catch (_) { /* ignore */ }
           return;
         }
-        if (!autoBoot) toast(`无法连接主机拉数桥：${err.message}`, true, 5600);
+        if (!autoBoot) toast(`无法连接本机拉数桥：${err.message}`, true, 5600);
         setLocalRefreshPanelOpen(true);
       } finally {
         if (runBtn) runBtn.disabled = false;
@@ -1851,21 +1892,10 @@
     }
 
     /**
-     * Default open: show published JSON first, then auto-bridge MoM-extended
-     * fetch when previous period is missing from that archive.
-     * KPI/charts still filter by the date pickers (display range).
+     * Default open / refresh: always prefer local bridge (Mode both, MoM-extended).
+     * On failure, fall back to published JSON with explicit 桥离线 status.
      */
     async function bootLoadWithPrevPeriod() {
-      const displayStart = ($("startDate") && $("startDate").value) || "";
-      const displayEnd = ($("endDate") && $("endDate").value) || "";
-      if (!isFileProtocol()) {
-        try {
-          await refreshData({ quiet: true });
-        } catch (_) { /* fallthrough to bridge */ }
-      }
-      const needPrev = !state.raw || prevPeriodMissingFromRaw(state.raw, displayStart, displayEnd);
-      if (!needPrev) return;
-      // 发布档（或空）缺上一周期 → 与「查询」同口径：桥拉 prevStart～displayEnd
       await runLocalRefreshBridge({
         fallbackPublished: !isFileProtocol(),
         autoBoot: true,
@@ -1892,7 +1922,7 @@
         });
       }
       if ($("localRefreshRunBtn")) {
-        $("localRefreshRunBtn").addEventListener("click", () => runLocalRefreshBridge({ fallbackPublished: false }));
+        $("localRefreshRunBtn").addEventListener("click", () => runLocalRefreshBridge({ fallbackPublished: !isFileProtocol() }));
       }
       ["localRefreshHost", "localRefreshPort", "localRefreshToken", "localRefreshMode"].forEach((id) => {
         const el = $(id);
@@ -1947,19 +1977,20 @@
       }
 
       const boot = async () => {
-        // 展现默认当月1号～今天；若发布档缺上一周期则自动桥拉 prevStart～today
+        // 展现默认当月1号～今天；每次打开优先本机桥 Mode both（含上期）
         defaultMonthRange();
         applyProtocolHints();
+        loadLocalRefreshPrefs();
         await loadPublishedBridgeConfig();
         if (isFileProtocol()) {
-          // file://：优先 POST 扩展区间（含上期）；失败再读桥缓存；再不行才引导查询
           await bootLoadWithPrevPeriod();
           if (state.raw) return;
           try {
-            await tryLoadFromBridge("已从主机桥载入");
+            await tryLoadFromBridge("已从本机桥载入");
             return;
           } catch (_) { /* bridge offline */ }
           state.loadMode = "blocked";
+          state.bridgeOfflineFallback = true;
           showDataHint(FILE_BLOCK_HINT);
           toast(FILE_BLOCK_HINT, true, 5600);
           return;
