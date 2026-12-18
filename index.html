@@ -183,21 +183,29 @@
     }
     /* === local-refresh-bridge (additive; API key never in page) === */
     .pill.bad { border-color: rgba(224, 122, 106, 0.45); color: #f0b4aa; }
-    .local-refresh-panel { margin: 0.75rem 0 0.9rem; }
-    .local-refresh-panel > .panel h2 { font-size: 1rem; }
-    .local-refresh-lead {
-      margin: 0 0 0.75rem; color: var(--muted); font-size: 0.82rem; line-height: 1.5;
+    .local-refresh-panel { margin: 0.55rem 0 0.75rem; }
+    .local-refresh-panel > .panel { padding: 0.7rem 0.9rem; }
+    .bridge-adv-row {
+      display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center;
     }
-    .local-refresh-lead strong { color: #f0d39a; font-weight: 600; }
+    .bridge-adv-row a.bridge-dash-link {
+      color: var(--accent); font-size: 0.78rem; text-decoration: none;
+    }
+    .bridge-adv-row a.bridge-dash-link:hover { text-decoration: underline; }
+    .bridge-more { margin-top: 0.55rem; color: var(--muted); font-size: 0.78rem; }
+    .bridge-more summary {
+      cursor: pointer; user-select: none; color: var(--ink); font-size: 0.8rem;
+    }
+    .local-refresh-lead {
+      margin: 0.45rem 0 0.55rem; color: var(--muted); font-size: 0.75rem; line-height: 1.45;
+    }
     .local-refresh-fields {
-      display: flex; flex-wrap: wrap; gap: 0.55rem; align-items: end; margin-bottom: 0.65rem;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 0.45rem;
+      margin-top: 0.45rem;
     }
     .local-refresh-fields input[type="text"],
-    .local-refresh-fields input[type="password"] {
-      min-width: 7rem; max-width: 14rem;
-    }
-    .local-refresh-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
-    #localRefreshStatus.pill { margin-top: 0.55rem; }
+    .local-refresh-fields input[type="password"],
+    .local-refresh-fields select { width: 100%; }
   </style>
 </head>
 <body>
@@ -247,11 +255,11 @@
         </select>
       </div>
       <div class="preset-row" style="margin-left:auto">
-        <button type="button" class="chip active" id="bridgeProfileLocal" title="本机 Key + 127.0.0.1 桥自拉">本机桥</button>
-        <button type="button" class="chip" id="bridgeProfileOwner" title="不配 Key：走机主 LAN 桥（需机主在线 + Chrome 允许本地网络）">机主桥</button>
+        <button type="button" class="chip active" id="bridgeProfileLocal" title="本机 Key + 127.0.0.1 桥">本机桥</button>
+        <button type="button" class="chip" id="bridgeProfileOwner" title="不配 Key，走机主 LAN 桥">机主桥</button>
         <button type="button" class="ghost" id="resetBtn">重置</button>
-        <button type="button" class="primary" id="queryBtn" title="向当前所选桥提交日期区间与语种（Mode both）">查询</button>
-        <button type="button" class="ghost" id="localRefreshToggleBtn" title="改主机/端口/Mode；桥口令仅当启用了 token">拉数高级</button>
+        <button type="button" class="primary" id="queryBtn" title="向当前桥查询（Mode both）">查询</button>
+        <button type="button" class="ghost" id="localRefreshToggleBtn" title="主机/端口/口令等">高级</button>
       </div>
     </section>
 
@@ -259,43 +267,45 @@
       <span class="pill" id="sourcePill">数据源：—</span>
       <span class="pill" id="rangePill">区间：—</span>
       <span class="pill" id="metaPill">生成：—</span>
+      <span class="pill warn" id="localRefreshStatus">桥：未检测</span>
       <span class="pill warn" id="hintPill">选本机桥或机主桥后点查询</span>
     </div>
 
     <section class="local-refresh-panel" id="localRefreshPanel" hidden>
       <div class="panel">
-        <h2>
-          拉数高级 · 桥配置
-          <span class="panel-tools">
-            <button type="button" class="ghost" id="localRefreshHideBtn">收起</button>
-            <button type="button" class="ghost" id="localRefreshProbeBtn">检测</button>
-            <button type="button" class="primary" id="localRefreshRunBtn">向当前桥拉数</button>
-          </span>
-        </h2>
-        <p class="local-refresh-lead"><strong>本机桥</strong>：自己的 Key + <code>START.bat</code> → <code>127.0.0.1:8766</code>。<strong>机主桥</strong>：不配 Key，查询走机主 LAN（如 <code>192.168.x.x:8766</code>，机主需 <code>0.0.0.0</code> 在线）。顶栏可一键切换。Mode <strong>both</strong> 含产品明细。Chrome 拦「本地网络」时看到的是<strong>旧归档</strong>，不是小时任务最新数。小时任务只写本机/可选发布归档；Pages 实时 KPI 仍靠桥。网页<strong>从不</strong>存 API Key。</p>
-        <div class="local-refresh-fields">
-          <div class="field">
-            <label for="localRefreshHost">桥主机</label>
-            <input type="text" id="localRefreshHost" value="127.0.0.1" placeholder="本机 127.0.0.1 或机主 LAN IP" autocomplete="off" />
-          </div>
-          <div class="field">
-            <label for="localRefreshPort">端口</label>
-            <input type="text" id="localRefreshPort" inputmode="numeric" value="8766" autocomplete="off" />
-          </div>
-          <div class="field">
-            <label for="localRefreshToken">桥口令（可选）</label>
-            <input type="password" id="localRefreshToken" placeholder="默认空；仅启用 token 时填写" autocomplete="off" />
-          </div>
-          <div class="field">
-            <label for="localRefreshMode">Mode</label>
-            <select id="localRefreshMode">
-              <option value="both" selected>both（含明细）</option>
-              <option value="stat">stat</option>
-              <option value="allList">allList</option>
-            </select>
-          </div>
+        <div class="bridge-adv-row">
+          <button type="button" class="ghost" id="localRefreshProbeBtn">检测桥</button>
+          <a class="bridge-dash-link" id="bridgeDashLink" href="http://127.0.0.1:8766/dashboard/" target="_blank" rel="noopener">同源看板 127.0.0.1:8766/dashboard/</a>
+          <button type="button" class="ghost" id="localRefreshHideBtn">收起</button>
         </div>
-        <span class="pill warn" id="localRefreshStatus">桥：未检测</span>
+        <details class="bridge-more" id="bridgeMoreFields">
+          <summary>主机 / 端口 / 口令 / Mode</summary>
+          <p class="local-refresh-lead">Pages 连桥易被 Chrome 拦；请优先用上方同源看板。口令仅机主启用了桥 token 时需要。网页不存 API Key。</p>
+          <div class="local-refresh-fields">
+            <div class="field">
+              <label for="localRefreshHost">桥主机</label>
+              <input type="text" id="localRefreshHost" value="127.0.0.1" placeholder="127.0.0.1 或机主 LAN" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="localRefreshPort">端口</label>
+              <input type="text" id="localRefreshPort" inputmode="numeric" value="8766" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="localRefreshToken">桥口令</label>
+              <input type="password" id="localRefreshToken" placeholder="默认空" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="localRefreshMode">Mode</label>
+              <select id="localRefreshMode">
+                <option value="both" selected>both</option>
+                <option value="stat">stat</option>
+                <option value="allList">allList</option>
+              </select>
+            </div>
+          </div>
+        </details>
+        <!-- kept for wiring compatibility; hidden duplicate run uses 查询 -->
+        <button type="button" class="primary" id="localRefreshRunBtn" hidden>向当前桥拉数</button>
       </div>
     </section>
 
@@ -451,30 +461,81 @@
       toast._t = setTimeout(() => el.classList.remove("show"), ms);
     }
 
-    /** Chrome 142+ Local Network Access: public https → LAN http needs user Allow. */
+    /** Chrome Local Network Access: public https (Pages) → private/loopback http needs Allow. */
     const LNA_HELP =
-      "Chrome 拦截了局域网桥：请点地址栏旁「允许」本地网络/专用网络访问（不是「通知」），再点一次「查询」。若曾拒绝：锁图标→网站设置→本地网络访问→允许。";
+      "Chrome 可能拦截了 Pages→本机/局域网桥。更稳：浏览器打开 http://127.0.0.1:8766/dashboard/（同源，无需本地网络权限）。若坚持用 Pages：锁图标→网站设置→本地网络访问→允许后硬刷新再查。";
+    const BRIDGE_DASHBOARD_HELP =
+      "推荐：本机用桥托管看板 http://127.0.0.1:8766/dashboard/ ；机主桥用 http://<机主LAN>:8766/dashboard/（同源绕过 Chrome 本地网络限制）";
 
-    function isLocalNetworkAccessDenied(err) {
-      const m = String((err && err.message) || err || "");
-      // Chromium: "Permission was denied for this request to access the `local` address space."
-      // fetch() surface is usually TypeError: Failed to fetch (preflight never completes).
-      return /Failed to fetch|NetworkError|Load failed|address space|local.?network|Private Network|Permission was denied/i.test(m);
+    function isBridgeHostedPage() {
+      try {
+        const p = String(location.pathname || "");
+        return /^\/dashboard(\/|$)/i.test(p);
+      } catch (_) {
+        return false;
+      }
     }
 
-    /** fetch to owner LAN bridge; annotate targetAddressSpace when supported (LNA / mixed-content). */
+    /** Classify bridge fetch failures — do NOT label every Failed to fetch as PNA. */
+    function classifyBridgeFetchError(err) {
+      const m = String((err && err.message) || err || "");
+      if (/Permission was denied.*address space|`local` address space|`private` address space|Private Network Access|local network access was not|not allowed to access.*local/i.test(m)) {
+        return "pna";
+      }
+      if (/CORS|Access-Control|cross-origin/i.test(m)) return "cors";
+      if (/Failed to fetch|NetworkError|Load failed|Network request failed|fetch/i.test(m)) return "network";
+      return "other";
+    }
+
+    function isLocalNetworkAccessDenied(err) {
+      return classifyBridgeFetchError(err) === "pna";
+    }
+
+    function addressSpaceForHost(host) {
+      const h = String(host || "").toLowerCase();
+      if (h === "127.0.0.1" || h === "localhost" || h === "::1") return "local";
+      if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(h)) return "private";
+      return "local";
+    }
+
+    function bridgeErrorHelp(kind, base) {
+      if (kind === "pna") return LNA_HELP;
+      if (kind === "cors") {
+        return `跨域被拒（${base}）。请更新 local-refresh-agent 后重启桥，或改用同源看板：${BRIDGE_DASHBOARD_HELP}`;
+      }
+      if (kind === "network") {
+        const onPages = /\.github\.io$/i.test(location.hostname || "");
+        if (onPages) {
+          return `连桥失败（${base}）。可能是 Chrome 本地网络/CORS/桥未起。最稳：打开 http://127.0.0.1:8766/dashboard/ 再查。机主桥则用 http://<LAN>:8766/dashboard/`;
+        }
+        return `连桥失败（${base}）。请确认桥已启动、端口正确、防火墙放行。`;
+      }
+      return `桥请求失败（${base}）`;
+    }
+
+    /** fetch to bridge; set targetAddressSpace for loopback vs RFC1918. */
     function bridgeFetch(url, init = {}) {
       const opts = { ...init };
       try {
-        // Chromium Local Network Access: declare destination address space for private IP / .local
-        if (opts.targetAddressSpace == null) opts.targetAddressSpace = "local";
+        if (opts.targetAddressSpace == null) {
+          let host = "127.0.0.1";
+          try { host = new URL(url, location.href).hostname; } catch (_) { host = localRefreshHost(); }
+          opts.targetAddressSpace = addressSpaceForHost(host);
+        }
       } catch (_) { /* older browsers ignore unknown fields */ }
       return fetch(url, opts);
     }
 
     function applyProtocolHints() {
       const sub = $("pageSub");
-      if (sub) sub.textContent = "入源统计 · 语种筛选 · 趋势";
+      if (!sub) return;
+      if (isBridgeHostedPage()) {
+        sub.textContent = "入源统计 · 经本机/机主桥同源打开（免 Chrome 本地网络拦截）";
+      } else if (/\.github\.io$/i.test(location.hostname || "")) {
+        sub.textContent = "入源统计 · Pages 连桥易被 Chrome 拦截 → 请改用 http://127.0.0.1:8766/dashboard/";
+      } else {
+        sub.textContent = "入源统计 · 语种筛选 · 趋势";
+      }
     }
 
     function showDataHint(statusText) {
@@ -1625,12 +1686,19 @@
     const LOCAL_REFRESH_LS_MODE = "yuanku.localRefresh.mode";
 
     function localRefreshHost() {
+      if (isBridgeHostedPage()) {
+        try { return location.hostname || "127.0.0.1"; } catch (_) { /* fallthrough */ }
+      }
       const h = String(($("localRefreshHost") && $("localRefreshHost").value) || "").trim();
       if (h) return h.replace(/^https?:\/\//i, "").split("/")[0].split(":")[0];
       return "127.0.0.1";
     }
 
     function localRefreshBaseUrl() {
+      // Same-origin when page is served by the bridge → no PNA/CORS
+      if (isBridgeHostedPage()) {
+        try { return location.origin; } catch (_) { /* fallthrough */ }
+      }
       const host = localRefreshHost();
       const port = String(($("localRefreshPort") && $("localRefreshPort").value) || "8766").trim() || "8766";
       return `http://${host}:${port}`;
@@ -1656,7 +1724,17 @@
       if (!panel) return;
       panel.hidden = !open;
       const btn = $("localRefreshToggleBtn");
-      if (btn) btn.textContent = open ? "收起拉数高级" : "拉数高级";
+      if (btn) btn.textContent = open ? "收起" : "高级";
+    }
+
+    function syncBridgeDashLink() {
+      const a = $("bridgeDashLink");
+      if (!a) return;
+      const host = localRefreshHost();
+      const port = String(($("localRefreshPort") && $("localRefreshPort").value) || "8766").trim() || "8766";
+      const url = `http://${host}:${port}/dashboard/`;
+      a.href = url;
+      a.textContent = `同源看板 ${host}:${port}/dashboard/`;
     }
 
     const LOCAL_REFRESH_LS_PROFILE = "yuanku.localRefresh.profile";
@@ -1720,11 +1798,10 @@
         $("localRefreshPort").value = pub.port;
       }
       syncBridgeProfileChips();
+      syncBridgeDashLink();
       if (save) saveLocalRefreshPrefs();
       if (toastMsg) {
-        toast(next === "owner"
-          ? `已切到机主桥 ${localRefreshHost()}（不配 Key；机主需在线且 Chrome 允许本地网络）`
-          : `已切到本机桥 ${localRefreshHost()}（需本机 Key + START.bat）`);
+        toast(next === "owner" ? `机主桥 ${localRefreshHost()}` : `本机桥 ${localRefreshHost()}`);
       }
     }
 
@@ -1752,7 +1829,12 @@
     }
 
     function defaultBridgeProfile() {
-      // file:// / START.bat → 本机桥；Pages 且配置了机主 LAN → 机主桥（零 Key）
+      // 桥同源看板：按当前 hostname；file:// → 本机；Pages → 机主 LAN（若已配置）
+      if (isBridgeHostedPage()) {
+        try {
+          return isLoopbackHost(location.hostname) ? "local" : "owner";
+        } catch (_) { return "local"; }
+      }
       if (isFileProtocol()) return "local";
       const oh = state.publishedBridge?.ownerHost;
       if (oh && !isLoopbackHost(oh)) return "owner";
@@ -1783,6 +1865,7 @@
           $("localRefreshHost").value = savedHost;
         }
         syncBridgeProfileChips();
+        syncBridgeDashLink();
       } catch (_) { /* ignore */ }
     }
 
@@ -1822,21 +1905,15 @@
         toast(`${currentBridgeLabel()}已连通 ${base}（Key 只在跑桥的那台电脑）`);
         return true;
       } catch (err) {
-        if (isLocalNetworkAccessDenied(err)) {
-          setLocalRefreshStatus("桥：Chrome 未允许本地网络访问", "bad");
+        const kind = classifyBridgeFetchError(err);
+        if (kind === "pna") {
+          setLocalRefreshStatus("桥：本地网络预检失败", "bad");
           showDataHint(LNA_HELP);
-          toast(LNA_HELP, true, 14000);
-          setLocalRefreshPanelOpen(true);
+          toast(LNA_HELP, true, 16000);
           return false;
         }
-        setLocalRefreshStatus(`桥：连不上 ${base}`, "bad");
-        toast(
-          state.bridgeProfile === "owner"
-            ? `连不上机主桥 ${base}。确认机主 0.0.0.0:8766 在线、同网段、防火墙已开。`
-            : `连不上本机桥 ${base}。请 START.bat 起桥后重试。`,
-          true,
-          6400
-        );
+        setLocalRefreshStatus(`桥：连不上（${kind}）`, "bad");
+        toast(bridgeErrorHelp(kind, base), true, 9000);
         return false;
       }
     }
@@ -1936,7 +2013,6 @@
             return;
           }
           if (!autoBoot) toast(`${bridgeName}拉数失败：${err}`, true, 7200);
-          setLocalRefreshPanelOpen(true);
           return;
         }
         const doneHint = `${bridgeName}：完成 · ${data.start || start}→${data.end || end} · 展现 ${displayStart}~${displayEnd} · ${data.mode || mode}`;
@@ -1962,32 +2038,30 @@
             await refreshData({ quiet: false, asBridgeFallback: true });
             setLocalRefreshStatus("桥：拉数完成但响应无 bi · 已桥离线兜底归档", "warn");
           } else {
-            setLocalRefreshStatus("桥：拉数完成 · 响应无 bi，请更新 local-refresh-agent 后重试", "warn");
-            if (!autoBoot) toast("拉数成功但响应未带 bi：请覆盖更新 local-source-fetch 并重启桥", true, 7200);
-            setLocalRefreshPanelOpen(true);
+            setLocalRefreshStatus("桥：完成但无 bi，请更新桥脚本", "warn");
+            if (!autoBoot) toast("拉数成功但响应未带 bi：请更新 local-source-fetch 并重启桥", true, 7200);
           }
         }
       } catch (err) {
-        const lna = isLocalNetworkAccessDenied(err);
-        if (lna) {
-          setLocalRefreshStatus("桥：Chrome 未允许本地网络访问（非桥宕机）", "bad");
-          showDataHint(LNA_HELP);
-          if (!autoBoot) setLocalRefreshPanelOpen(true);
-          toast(LNA_HELP, true, 16000);
+        const kind = classifyBridgeFetchError(err);
+        const help = bridgeErrorHelp(kind, base);
+        if (kind === "pna") {
+          setLocalRefreshStatus("桥：本地网络预检失败", "bad");
+          showDataHint(help);
+          toast(help, true, 16000);
           if (fallbackPublished) {
             try { await refreshData({ quiet: true, asBridgeFallback: true }); } catch (_) { /* ignore */ }
-            showDataHint(`${LNA_HELP} · 已临时显示归档`);
+            showDataHint(`${help} · 已临时显示归档`);
           }
           return;
         }
-        setLocalRefreshStatus(`桥离线（${base} · 未启动/防火墙）`, "bad");
+        setLocalRefreshStatus(`桥失败（${kind}）`, "bad");
         if (fallbackPublished) {
-          toast(BRIDGE_OFFLINE_HINT, true, 8000);
+          toast(`${help} · 已临时显示归档`, true, 9000);
           try { await refreshData({ quiet: false, asBridgeFallback: true }); } catch (_) { /* ignore */ }
           return;
         }
-        if (!autoBoot) toast(`无法连接本机拉数桥：${err.message}`, true, 5600);
-        setLocalRefreshPanelOpen(true);
+        if (!autoBoot) toast(help, true, 7200);
       } finally {
         if (runBtn) runBtn.disabled = false;
         if (queryBtn) queryBtn.disabled = false;
@@ -2037,13 +2111,14 @@
         const el = $(id);
         if (!el) return;
         el.addEventListener("change", () => {
-          if (id === "localRefreshHost") {
-            const h = localRefreshHost();
-            state.bridgeProfile = isLoopbackHost(h) ? "local" : "owner";
-            // Remember owner LAN when user types a non-loopback host
-            if (!isLoopbackHost(h)) state.publishedBridge.ownerHost = h;
+            if (id === "localRefreshHost") {
+            const h = String(($("localRefreshHost") && $("localRefreshHost").value) || "").trim();
+            const hostOnly = h.replace(/^https?:\/\//i, "").split("/")[0].split(":")[0];
+            state.bridgeProfile = isLoopbackHost(hostOnly) ? "local" : "owner";
+            if (!isLoopbackHost(hostOnly)) state.publishedBridge.ownerHost = hostOnly;
             syncBridgeProfileChips();
           }
+          syncBridgeDashLink();
           saveLocalRefreshPrefs();
         });
       });
